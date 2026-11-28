@@ -36,6 +36,9 @@ export class InputManager implements System {
   private touchYaw = 0;
   private touchPitch = 0;
   private touchMode = false;
+  /** A game controller's left stick (GamepadInput drives it). */
+  private padX = 0;
+  private padY = 0;
 
   /**
    * Set by TouchControls on phones and tablets: "play" starts touch mode
@@ -221,6 +224,12 @@ export class InputManager implements System {
     this.stickY = y;
   }
 
+  /** Controller left stick in [-1, 1]: x = strafe right, y = forward. Adds to keys and the touch stick. */
+  setPadStick(x: number, y: number): void {
+    this.padX = x;
+    this.padY = y;
+  }
+
   /** Touch look, already in radians (positive yaw = turn right, positive pitch = look down). */
   addTouchLook(yaw: number, pitch: number): void {
     if (!this._locked || this.menu) return;
@@ -269,9 +278,11 @@ export class InputManager implements System {
   moveAxis(): { x: number; y: number } {
     const x = (this.isDown('moveRight') ? 1 : 0) - (this.isDown('moveLeft') ? 1 : 0);
     const y = (this.isDown('moveForward') ? 1 : 0) - (this.isDown('moveBack') ? 1 : 0);
-    if (this.gameplayBlocked || (this.stickX === 0 && this.stickY === 0)) return { x, y };
+    const sx = this.stickX + this.padX;
+    const sy = this.stickY + this.padY;
+    if (this.gameplayBlocked || (sx === 0 && sy === 0)) return { x, y };
     const clamp = (v: number) => Math.max(-1, Math.min(1, v));
-    return { x: clamp(x + this.stickX), y: clamp(y + this.stickY) };
+    return { x: clamp(x + sx), y: clamp(y + sy) };
   }
 
   /** Returns accumulated look delta in radians and resets it. */
