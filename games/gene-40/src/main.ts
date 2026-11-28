@@ -27,6 +27,7 @@ import { Footsteps } from '@ingine/engine/audio/Footsteps';
 import { GeneAudio } from './GeneAudio';
 import { TouchControls } from '@ingine/engine/input/TouchControls';
 import { GeneTouch } from './GeneTouch';
+import { GamepadInput, PadIndex } from '@ingine/engine/input/GamepadInput';
 import { GeneTopStack } from './GeneTopStack';
 
 /** Keeps this game's rooms apart from any other game using the same broker. */
@@ -65,6 +66,29 @@ async function main(): Promise<void> {
   );
   // Phones and tablets: on-screen stick and buttons.
   const touch = game.addSystem(new TouchControls(container));
+  // PS5 / Xbox controllers (also on iPad over Bluetooth). △ goes home, L1 is push-to-talk.
+  game.addSystem(
+    new GamepadInput({
+      buttons: {
+        [PadIndex.triangle]: { key: 'KeyH' },
+        [PadIndex.l1]: { key: 'KeyV' },
+      },
+      help: [
+        ['Left stick', 'Move (click it to sprint)'],
+        ['Right stick', 'Look'],
+        ['✕', 'Jump (in the air in Hero city: fly) · pick a reply'],
+        ['○', 'Crouch (in the air in Hero city: ground slam)'],
+        ['□ / R1', 'Pick things up, talk'],
+        ['R2', 'Throw, swing the bat, shoot, lift and throw a car'],
+        ['L2 (hold)', 'Hero city: swing'],
+        ['△', 'Back to the party plaza'],
+        ['L1 (hold)', 'Talk (push-to-talk)'],
+        ['D-pad ↑ ↓', 'Choose a reply'],
+        ['Create', 'Bag'],
+        ['Options', 'Pause / resume'],
+      ],
+    }),
+  );
   game.addSystem(new InventorySystem());
   game.addSystem(new InventoryUi(container));
   game.addSystem(new DialogueSystem(CHATTER.map(chatterTree)));

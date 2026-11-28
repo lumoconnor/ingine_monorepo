@@ -48,3 +48,5 @@ Built: Hoops court (`src/scenes/hoops.ts`): an indoor arena in red, black and si
 Built: Tattoo parlour (`src/scenes/tattoo.ts`, art in `src/content/tattooArt.ts`): Inkwell Tattoo, a little shop on a city street, with Annie the artist (Luke's two-year-old, on a step stool; all she says is "I NEED A SNACK"). Press E on a design on the flash wall (heart with a GENE banner, Lucky 40 star, anchor, rose, Murphy, swallow, dagger, party skull), then E at the chair: three seconds of buzzing and it's on your forearm. Hold right-click to raise your fists and see it. Your ink is kept in this browser, and a new design goes over the old one.
 
 Every planned world is built.
+
+Controllers: a PS5 / Xbox pad works through the Gamepad API (engine `GamepadInput`), including Safari on iPad over Bluetooth. Left stick moves (click to sprint), right stick looks, ✕ jump, ○ crouch, □/R1 use, R2 throw/swing/lift, L2 hero swing, △ home, L1 push-to-talk, Options pause, ✕ also starts and resumes. Name, Host and Fullscreen still need a tap. `scripts/pad-check.cjs` drives a fake DualSense on an emulated iPad.
