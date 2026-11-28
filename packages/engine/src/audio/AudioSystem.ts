@@ -44,6 +44,9 @@ export interface MusicTrack {
   seed?: number;
 }
 
+/** Events Safari and Chrome accept as a user gesture for starting audio. */
+const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'mousedown', 'click', 'keydown'] as const;
+
 const _cam = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -97,15 +100,62 @@ export class AudioSystem implements System {
     } catch {
       /* no saved settings */
     }
-    const start = () => this.start();
-    window.addEventListener('pointerdown', start, { once: true });
-    window.addEventListener('keydown', start, { once: true });
+    // Safari (iPad and iPhone above all) only lets audio start inside a
+    // "user activation" event, and a finger going down is not one there:
+    // touchend / pointerup / click are. So listen to all of them, keep
+    // listening (Safari also suspends or "interrupts" audio when the tab is
+    // hidden or the screen locks), and resume whenever it isn't running.
+    // Controller buttons never count, so a pad-only player is told to tap.
+    for (const type of GESTURES) window.addEventListener(type, this.unlock, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', this.onVisible);
+    window.addEventListener('gamepadconnected', this.onPad);
   }
 
   dispose(): void {
+    for (const type of GESTURES) window.removeEventListener(type, this.unlock, { capture: true });
+    document.removeEventListener('visibilitychange', this.onVisible);
+    window.removeEventListener('gamepadconnected', this.onPad);
     if (this.timer) clearInterval(this.timer);
     void this.ctx?.close();
   }
+
+  /** True once the browser is actually letting sound out. */
+  get running(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
+  private unlock = (e: Event): void => {
+    if (e.type === 'keydown' && (e as KeyboardEvent).repeat) return;
+    if (this.running) return;
+    this.start();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    // iOS: play one silent sample inside the gesture too; on some versions
+    // resume() alone leaves the output muted.
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, 22050);
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      /* not needed elsewhere */
+    }
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  };
+
+  private onVisible = (): void => {
+    if (document.visibilityState === 'visible' && this.ctx && !this.running) this.ctx.resume().catch(() => {});
+  };
+
+  private hinted = false;
+  private onPad = (): void => {
+    // Give the context a moment: a tap may already be on its way.
+    setTimeout(() => {
+      if (this.running || this.hinted) return;
+      this.hinted = true;
+      this.game.events.emit('notify', { text: 'Tap the screen once to turn the sound on' });
+    }, 1500);
+  };
 
   /** Create the audio context (needs a user gesture in browsers). */
   start(): void {
@@ -113,6 +163,16 @@ export class AudioSystem implements System {
     try {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
+      // iOS mutes Web Audio when the device is on silent unless the page
+      // says it plays media (Safari 16.4+).
+      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+      if (session) {
+        try {
+          session.type = 'playback';
+        } catch {
+          /* older Safari */
+        }
+      }
       this.ctx = new Ctor();
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -12;
@@ -123,7 +183,7 @@ export class AudioSystem implements System {
       this.musicBus = this.ctx.createGain();
       this.musicBus.gain.value = this.musicOn ? this.musicVolume : 0;
       this.musicBus.connect(comp);
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
       this.timer = setInterval(() => this.schedule(), 50);
       if (this.wanted) this.begin(this.wanted);
     } catch {
