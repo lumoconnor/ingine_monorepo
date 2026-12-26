@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Noise2D } from '@ingine/engine/utils/noise';
 import { HeightGrid } from '@ingine/engine/procgen/HeightGrid';
+import { weather } from '@ingine/engine/procgen/erosion';
 import { ridged, smoothstep } from '@ingine/engine/procgen/fractal';
-import { hash2, subSeed } from '@ingine/engine/procgen/random';
+import { subSeed } from '@ingine/engine/procgen/random';
 import type { TerrainSource } from '@ingine/engine/world/terrain/TerrainStreamer';
 import type { WaterGrid } from '@ingine/engine/world/water/WaterGrid';
 import { generateWater, type Hydrology } from './hydrology';
@@ -12,6 +13,7 @@ import { layoutSettlements, type Settlement } from './settlements';
 import { layoutOutposts, type Outpost } from './outposts';
 import { plantForest } from './forest';
 import { hideCaches, type Cache } from './secrets';
+import type { GrassSample } from '@ingine/engine/world/vegetation/Grass';
 import type { TreeInstance } from '@ingine/engine/world/vegetation/Forest';
 
 /** Ground types. Later layers (forests, villages, camps) read these to decide what goes where. */
@@ -59,6 +61,7 @@ const SNOW_LINE = 165;
 const ALPINE_LINE = 112;
 const DRY_HILLS = 46;
 
+const _n = new THREE.Vector3();
 const palette = BIOME_INFO.map((b) => new THREE.Color(b.color));
 
 /**
@@ -108,6 +111,16 @@ export class WorldMap implements TerrainSource {
     return this.hydro.water;
   }
 
+  /** 0..1: sand and gravel along the lake, and a narrower strip along the rivers. */
+  private shoreAt(i: number, h: number, wl: number): number {
+    const { lake, bank } = this.hydro;
+    const s = bank[i];
+    // The grade right beside the channel is a cut bank on steep ground: that stays rock.
+    const river = s < 4 ? 1 - smoothstep(s, 0.8, 3.2) : 0;
+    const onLake = !!lake && wl === wl && Math.abs(wl - lake.level) < 0.05;
+    return Math.max(river, onLake ? 1 - smoothstep(h - wl, 0.2, 0.75) : 0);
+  }
+
   /** Blend weights of each ground look at a vertex: shared by the colours and the biome map. */
   private layers(ix: number, iz: number, ny: number) {
     const g = this.grid;
@@ -116,14 +129,13 @@ export class WorldMap implements TerrainSource {
     const m = this.moisture[i];
     const steep = 1 - ny;
     // Snow line wobbles a little so it isn't a contour line.
-    const p = Math.round(32 / g.cell);
-    const snowLine = SNOW_LINE + (hash2(this.seed, Math.floor(ix / p), Math.floor(iz / p)) - 0.5) * 18;
+    const snowLine = SNOW_LINE + (Math.sin(ix * g.cell * 0.043) + Math.sin(iz * g.cell * 0.057 + ix * g.cell * 0.02)) * 5;
     const wl = this.wet[i];
     const wet = wl === wl;
     return {
       road: this.net.mask.length ? this.net.mask[i] : 0,
       bed: wet ? smoothstep(wl - h, -0.05, 0.25) : 0,
-      shore: wet ? 1 - smoothstep(h - wl, 0.2, 0.75) : 0,
+      shore: this.shoreAt(i, h, wl),
       dry: smoothstep(h, DRY_HILLS - 12, DRY_HILLS + 18) * (1 - smoothstep(m, 0.45, 0.7)),
       forest: smoothstep(m, 0.52, 0.66) * (1 - smoothstep(h, ALPINE_LINE - 15, ALPINE_LINE + 5)),
       alpine: smoothstep(h, ALPINE_LINE - 12, ALPINE_LINE + 14),
@@ -143,10 +155,23 @@ export class WorldMap implements TerrainSource {
     out.lerp(palette[Biome.Shore], w.shore * (1 - w.rock * 0.7));
     out.lerp(palette[Biome.Road], w.road);
     out.lerp(BED_COLOR, w.bed);
-    // Per-patch brightness jitter breaks up large flat areas.
-    const p = Math.max(1, Math.round(4 / this.grid.cell));
-    const j = 0.94 + hash2(this.seed ^ 0x51ed, Math.floor(ix / p), Math.floor(iz / p)) * 0.1;
-    out.multiplyScalar(j);
+  }
+
+  /** What grows at a point: thick in meadows, thin in deep woods and on dry hills, none on roads, rock, snow or shore. */
+  grassAt(x: number, z: number, out: GrassSample): boolean {
+    const g = this.grid;
+    const { ix, iz } = g.toGrid(x, z);
+    if (ix < 1 || iz < 1 || ix >= g.n - 1 || iz >= g.n - 1) return false;
+    g.normalAt(ix, iz, _n);
+    const w = this.layers(ix, iz, _n.y);
+    const bare = Math.max(w.road * 1.6, w.bed, w.shore * 1.3, w.rock, w.snow);
+    if (bare > 0.8) return false;
+    out.density = (1 - bare) * (1 - 0.55 * w.forest) * (1 - 0.35 * w.alpine);
+    out.height = 0.4 + 0.22 * w.dry - 0.12 * w.alpine + 0.1 * w.forest;
+    out.flowers = 0.045 * (1 - w.forest) * (1 - w.dry * 0.6) * (1 - w.alpine);
+    out.y = g.heightAt(x, z);
+    this.colorAt(ix, iz, _n, out.color);
+    return true;
   }
 
   /** @internal Fill the biome map from the same weights the colours use. */
@@ -258,6 +283,9 @@ export function generateWorld(settings: WorldSettings): WorldMap {
 
     return 20 + cont * 10 + hills + mountains + fields + rim * 40;
   });
+
+  // Loose rock slides off anything too steep to hold it: rounds the needle peaks and leaves scree below.
+  weather(map.grid, { cell: 8, maxSlope: 1.05, passes: 160 });
 
   // Lakes, rivers and waterfalls (carves the grid). Keep the lake away from the middle, where you start.
   const g = map.grid;

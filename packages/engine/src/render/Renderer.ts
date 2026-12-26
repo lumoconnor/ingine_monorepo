@@ -11,6 +11,10 @@ export class Renderer implements System {
   readonly camera: THREE.PerspectiveCamera;
   readonly webgl: THREE.WebGLRenderer;
   readonly sun: THREE.DirectionalLight;
+  /** Light from the sky above and the ground below. */
+  readonly hemi: THREE.HemisphereLight;
+  /** Where the sun stands relative to the point shadows are centred on. DayNight moves it. */
+  readonly sunOffset = new THREE.Vector3(60, 100, 40);
   /** Max device pixel ratio; lower for performance. */
   maxPixelRatio = 2;
 
@@ -38,8 +42,8 @@ export class Renderer implements System {
     this.scene.background = sky;
     this.scene.fog = new THREE.Fog(sky, 80, 420);
 
-    const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a5a3a, 1.1);
-    this.scene.add(hemi);
+    this.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a5a3a, 1.1);
+    this.scene.add(this.hemi);
 
     this.sun = new THREE.DirectionalLight(0xfff1dc, 2.4);
     this.sun.position.set(60, 100, 40);
@@ -58,7 +62,7 @@ export class Renderer implements System {
 
   /** Keep the shadow frustum centred on a point (the player) so shadows stay crisp. */
   followShadows(target: THREE.Vector3): void {
-    const offset = new THREE.Vector3(60, 100, 40);
+    const offset = this.sunOffset;
     // Snap to texel-ish grid to reduce shadow shimmering while moving.
     const snap = 0.5;
     const x = Math.round(target.x / snap) * snap;

@@ -6,13 +6,17 @@ import { Component } from '@ingine/engine/entities/Component';
 import { RAPIER } from '@ingine/engine/physics/PhysicsWorld';
 import { RigidBodyComponent } from '@ingine/engine/physics/RigidBodyComponent';
 import { TerrainStreamer } from '@ingine/engine/world/terrain/TerrainStreamer';
+import { terrainMaterial } from '@ingine/engine/world/terrain/terrainMaterial';
+import { Grass } from '@ingine/engine/world/vegetation/Grass';
+import { DayNight } from '@ingine/engine/world/sky/DayNight';
+import { setSurfaceStyle } from '@ingine/engine/render/materials';
 import { WaterBody } from '@ingine/engine/world/water/WaterGrid';
 import { addBridge } from '@ingine/engine/world/bridges';
 import { addLabel } from '@ingine/engine/world/builders';
 import { SITE_INFO } from './sites';
 import { buildSettlements } from './buildSettlements';
 import { buildOutposts, Dormancy } from './buildOutposts';
-import { Forest, oakGeometry, pineGeometry, bushGeometry } from '@ingine/engine/world/vegetation/Forest';
+import { Forest, oakGeometry, pineGeometry, bushGeometry, birchGeometry, boulderGeometry } from '@ingine/engine/world/vegetation/Forest';
 import { StaticBatch } from '@ingine/engine/world/StaticBatch';
 import { addChest } from '@ingine/engine/world/containers';
 import { createPlayer } from '@ingine/engine/gameplay/player/createPlayer';
@@ -32,7 +36,6 @@ export const DEFAULT_WORLD_SEED = 20261112;
 export class WorldLevel implements Level {
   readonly name = 'Procedural World';
   map!: WorldMap;
-  private savedFog: [number, number] | null = null;
   private savedFar = 0;
 
   constructor(readonly seed = DEFAULT_WORLD_SEED) {}
@@ -44,13 +47,15 @@ export class WorldLevel implements Level {
 
     // See much further than the playground: mountains on the horizon.
     const r = game.renderer;
-    const fog = r.scene.fog as THREE.Fog;
-    this.savedFog = [fog.near, fog.far];
     this.savedFar = r.camera.far;
-    fog.near = 260;
-    fog.far = 2100;
     r.camera.far = 3200;
     r.camera.updateProjectionMatrix();
+
+    // Timber, stone and thatch instead of the greybox grid.
+    setSurfaceStyle('natural');
+    const sky = new Entity('sky');
+    sky.add(new DayNight({ hour: 8.5, fog: { near: 60, far: 1700 } }));
+    game.world.spawn(sky);
 
     const terrain = new Entity('terrain');
     terrain.tags.add('terrain');
@@ -66,6 +71,7 @@ export class WorldLevel implements Level {
           { within: Infinity, step: 4 },
         ],
         initialFocus: map.spawn,
+        material: terrainMaterial(),
         focus: () => ctrl?.feetPosition,
       }),
     );
@@ -84,15 +90,30 @@ export class WorldLevel implements Level {
     woods.add(
       new Forest({
         kinds: [
-          { geometry: pineGeometry(), trunk: { radius: 0.24, height: 3.2 } },
-          { geometry: oakGeometry(), trunk: { radius: 0.32, height: 4.2 } },
-          { geometry: bushGeometry() },
+          { geometry: pineGeometry(), far: pineGeometry(true), trunk: { radius: 0.24, height: 3.2 } },
+          { geometry: oakGeometry(), far: oakGeometry(true), trunk: { radius: 0.32, height: 4.2 } },
+          { geometry: bushGeometry(), far: bushGeometry(true) },
+          { geometry: birchGeometry(), far: birchGeometry(true), trunk: { radius: 0.15, height: 4 } },
+          { geometry: boulderGeometry(), trunk: { radius: 0.85, height: 0.85 } },
         ],
         trees: map.trees,
         focus: () => ctrl?.feetPosition ?? map.spawn,
       }),
     );
     game.world.spawn(woods);
+    const touch = game.input.preferTouch;
+    const meadow = new Entity('grass');
+    meadow.add(
+      new Grass({
+        seed: map.seed,
+        sample: (x, z, out) => map.grassAt(x, z, out),
+        focus: () => ctrl?.feetPosition ?? map.spawn,
+        // Phones and tablets get a smaller, sparser field.
+        radius: touch ? 34 : 56,
+        spacing: touch ? 0.85 : 0.6,
+      }),
+    );
+    game.world.spawn(meadow);
 
     // Villages and the town, bandit camps and ruined fortresses.
     buildSettlements(game, map);
@@ -114,11 +135,8 @@ export class WorldLevel implements Level {
   }
 
   unload(game: Game): void {
+    setSurfaceStyle('grid');
     const r = game.renderer;
-    if (this.savedFog) {
-      const fog = r.scene.fog as THREE.Fog;
-      [fog.near, fog.far] = this.savedFog;
-    }
     r.camera.far = this.savedFar;
     r.camera.updateProjectionMatrix();
   }

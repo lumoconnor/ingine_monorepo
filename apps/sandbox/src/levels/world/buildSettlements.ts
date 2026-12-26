@@ -5,6 +5,7 @@ import { addDoor } from '@ingine/engine/world/machinery';
 import { addNpc } from '@ingine/engine/world/npcs';
 import { addChest } from '@ingine/engine/world/containers';
 import { addItemPickup } from '@ingine/engine/inventory/pickups';
+import { guessSurface } from '@ingine/engine/render/surfaces';
 import { mulberry32 } from '@ingine/engine/procgen/random';
 import { rollLoot } from './loot';
 import type { WorldMap } from './WorldGen';
@@ -44,6 +45,7 @@ export function buildSettlements(game: Game, map: WorldMap): void {
         chimney: b.chimney,
         crenels: b.crenels,
         windows: b.kind !== 'barn',
+        timber: !['keep', 'chapel', 'smithy', 'barn'].includes(b.kind) && guessSurface(pal.wall) === 'plaster',
       });
       if (b.enterable && doorway) doors.push({ id: b.id, doorway, color: pal.trim });
       if (b.kind === 'chapel') {

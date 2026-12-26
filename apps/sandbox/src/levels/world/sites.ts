@@ -100,7 +100,7 @@ export function placeSites(map: WorldMap, waterDist: Int16Array): Site[] {
   const k = layoutScale(g);
   const rules: Rule[] = [
     {
-      kind: 'town', count: 2, inner: 700 * k, maxRelief: 9, gapSame: 260, gapOther: 0, gapSpawn: 120,
+      kind: 'town', count: 2, inner: 700 * k, maxRelief: 13, gapSame: 260, gapOther: 0, gapSpawn: 120,
       // Best by water; a town far from any has to be very flat and central to beat one that is.
       score: (x, z, h, rel, w) => (h > 70 ? -Infinity : -rel * 4 - Math.min(w, 260) * 0.08 - Math.hypot(x, z) * (0.012 / k)),
     },

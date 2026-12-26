@@ -27,7 +27,7 @@ export function buildOutposts(game: Game, map: WorldMap): void {
     const b = new StaticBatch();
     for (const t of o.tents) {
       const y = ground(t.x, t.z);
-      b.gable(t.w, t.d, t.h, t.x, y - 0.05, t.z, t.color, { yaw: t.yaw });
+      b.gable(t.w, t.d, t.h, t.x, y - 0.05, t.z, t.color, { yaw: t.yaw, surface: 'cloth' });
       // A pole at the mouth.
       b.box(0.08, t.h + 0.3, 0.08, t.x + Math.sin(t.yaw) * (t.d / 2 + 0.05), y + (t.h + 0.3) / 2 - 0.05, t.z + Math.cos(t.yaw) * (t.d / 2 + 0.05), WOOD, { collide: false });
     }
