@@ -29,6 +29,8 @@ export interface NpcOptions {
   vars?: Record<string, string>;
   /** Show the name tag only within this range (crowds). Default: always. */
   tagRange?: number;
+  /** The name tag shrinks up close and hides during conversations. */
+  quietTag?: boolean;
   /** Skin tone and a hat or helmet, for telling generic villagers apart. */
   skin?: number;
   hat?: { color: number; kind: 'cap' | 'helm' | 'hood' };
@@ -111,6 +113,7 @@ export function addNpc(game: Game, o: NpcOptions): Entity {
   );
   const npc = e.add(new Npc(o.id, o.name, o.dialogue, body, head, THREE.MathUtils.degToRad(o.facingDeg)));
   if (o.vars) npc.vars = o.vars;
+  npc.quietTag = o.quietTag ?? false;
   if (o.tagRange !== undefined) {
     npc.tag = tag;
     npc.tagRange = o.tagRange;

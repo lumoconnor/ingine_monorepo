@@ -128,6 +128,7 @@ export function buildSettlements(game: Game, map: WorldMap): void {
           spear: v.role === 'guard',
         },
         tagRange: 9,
+        quietTag: true,
         vars: { ...vars, name: v.name },
         wander: v.path.length > 1
           ? { path: v.path, stops: v.stops, groundAt: ground, seed: hashId(v.id), startAt: (hashId(v.id) % 1000) / 1000, speed: 1.0 + (hashId(v.id) % 5) * 0.06 }

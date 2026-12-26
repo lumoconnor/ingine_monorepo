@@ -36,7 +36,11 @@ const css = `
 .whud-fade{position:absolute;inset:0;background:#05070b;opacity:0;transition:opacity .45s;display:grid;place-items:center;font:600 20px Georgia,serif;color:#cfd6de}
 .whud-fade.on{opacity:1}
 body.in-world .toasts{top:calc(72px + env(safe-area-inset-top))}
-@media (max-height:420px){.whud-place{top:26%}.whud-place b{font-size:26px}.whud-quest{font-size:12px;top:calc(8px + env(safe-area-inset-top))}}
+/* Touch: health is top left and the weapon buttons top right, so everything moves down a row. */
+body.touch-ui .whud canvas{top:calc(56px + env(safe-area-inset-top));width:min(${W}px,38vw)}
+body.touch-ui .whud-time{top:calc(90px + env(safe-area-inset-top))}
+body.touch-ui .whud-quest{top:calc(46px + env(safe-area-inset-top))}
+@media (max-height:420px){.whud-place{top:32%}.whud-place b{font-size:26px}.whud-quest{font-size:12px;top:calc(8px + env(safe-area-inset-top))}}
 `;
 
 /**

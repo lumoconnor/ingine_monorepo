@@ -69,7 +69,8 @@ engine change, since they are what "the engine still works" means.
 | In a conversation | 1-9 picks a reply; or wheel / W S to highlight and click, E, Space or Enter. Esc leaves |
 | F | Fullscreen |
 | Backspace | Respawn |
-| M | World map (procedural world): whole map, where you are, and a seed box to generate another world |
+| M | Map (procedural world): the places you've found, your quests, travel to a village you've visited, and a seed box for another world |
+| L | Lantern (procedural world) |
 | `` ` `` or F3 | Toggle debug readout |
 | Esc | Release the mouse |
 
@@ -166,7 +167,12 @@ src/
     terrain/Terrain.ts       height-function terrain tile: mesh + trimesh collider
     terrain/TerrainStreamer.ts  streams a big HeightGrid as chunks: distance LOD meshes with skirts, heightfield colliders near the player
     [sandbox] levels/PlaygroundLevel.ts  the movement test level (apps/sandbox/src/levels)
-    [sandbox] levels/world/  the procedural world (?level=world): WorldGen (seeded land shape + biomes), hydrology (lake, rivers, waterfalls carved into the land), sites (town/village/camp/ruin spots), roads (A* roads, paths and bridges), settlements (village and town layouts from templates: buildings, walls, castle, villagers and their walks), buildSettlements (turns a layout into batched buildings, doors and people), outposts + buildOutposts (bandit camps and ruined fortresses, their bandits, and Dormancy: far-off enemies sleep), forest (where trees and bushes grow), loot (the loot tables chests and table-top finds roll), secrets (hidden caches by waterfalls, in glades, on ledges, shores and hilltops), WorldLevel, WorldMapUi (M)
+    [sandbox] levels/world/  the procedural world (?level=world): WorldGen (seeded land shape + biomes), hydrology (lake, rivers, waterfalls carved into the land), sites (town/village/camp/ruin spots), roads (A* roads, paths and bridges), settlements (village and town layouts from templates: buildings, walls, castle, villagers and their walks), buildSettlements (turns a layout into batched buildings, doors and people), outposts + buildOutposts (bandit camps and ruined fortresses, their bandits, and Dormancy: far-off enemies sleep), forest (where trees and bushes grow), loot (the loot tables chests and table-top finds roll), secrets (hidden caches by waterfalls, in glades, on ledges, shores and hilltops), bounties (every settlement's reeve and the work they offer, plus the valley-wide quest), shops, beds, lights + Lantern, WorldHud (compass, quest tracker, place names, discovery), WorldSound, WorldLevel, WorldMapUi (M: map, quests, travel)
+    terrain/terrainMaterial.ts  grass, dirt, rock and snow textures blended by slope and paint
+    sky/DayNight.ts          sun, moon, stars, clouds and fog by the hour (opt-in; saved)
+    vegetation/Grass.ts      grass and flowers round the player
+    figure.ts                a simple walking person (NpcOptions.figure; greybox stays the default)
+    DistanceCull.ts          hides small things that are far away
     bridges.ts               addBridge: greybox timber bridge (level deck, rails, piers)
     StaticBatch.ts           collects many static pieces into one mesh per colour + one fixed body (a whole village in a few draw calls)
     vegetation/Forest.ts     a whole map of trees: instanced per region (far regions hidden, only near ones cast shadows), trunk colliders only near the player; greybox pine, oak and bush models
@@ -176,6 +182,7 @@ src/
     random.ts                seeded hashes and per-layer sub-seeds
     fractal.ts               ridged multifractal, smoothstep
     MinHeap.ts               priority queue for flood fills and A*
+    erosion.ts               rain erosion for the land
     HeightGrid.ts            the world's height map: exact heightAt on the collider's triangles, normals, slope
   config/
     bindings.ts              action -> key bindings
@@ -229,6 +236,14 @@ Switches only know the `Activatable` interface (`activate`, `isOn`, `busy`),
 so anything new (drawbridge, trap, light) can be wired to a lever without
 touching switch code. `scripts/door-check.cjs` walks through every door and
 rides both switch lifts.
+
+### Quests, shops and days (procedural world)
+
+`quests/QuestSystem.ts` holds quests as data: goals are read from world state, so
+a camp counts however it was cleared. Dialogue uses the `quest` condition and the
+`startQuest` / `completeQuest` effects. `shop/ShopUi.ts` sells a stock list and buys
+back at 40%. Beds skip to morning, and `DayNight` keeps the hour. All of it is saved.
+`scripts/quests-check.cjs` plays through it.
 
 ### Dialogue and world state
 
