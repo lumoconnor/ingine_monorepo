@@ -14,8 +14,6 @@ import { DayNight } from '@ingine/engine/world/sky/DayNight';
 import { setSurfaceStyle } from '@ingine/engine/render/materials';
 import { WaterBody } from '@ingine/engine/world/water/WaterGrid';
 import { addBridge } from '@ingine/engine/world/bridges';
-import { addLabel } from '@ingine/engine/world/builders';
-import { SITE_INFO } from './sites';
 import { buildSettlements } from './buildSettlements';
 import { buildOutposts, Dormancy } from './buildOutposts';
 import { Forest, oakGeometry, pineGeometry, bushGeometry, birchGeometry, boulderGeometry } from '@ingine/engine/world/vegetation/Forest';
@@ -24,6 +22,13 @@ import { addChest } from '@ingine/engine/world/containers';
 import { createPlayer } from '@ingine/engine/gameplay/player/createPlayer';
 import { PlayerController } from '@ingine/engine/gameplay/player/PlayerController';
 import { generateWorld, type WorldMap } from './WorldGen';
+import type { DialogueSystem } from '@ingine/engine/dialogue/DialogueSystem';
+import type { QuestSystem } from '@ingine/engine/quests/QuestSystem';
+import { reeveTree, reeveTrees, VALLEY } from './bounties';
+import { stockShops } from './shops';
+import { WorldHud } from './WorldHud';
+import { WorldSound } from './WorldSound';
+import { Lantern } from './Lantern';
 import { lightSpots } from './lights';
 import { WorldMapUi } from './WorldMapUi';
 
@@ -33,8 +38,7 @@ export const DEFAULT_WORLD_SEED = 20261112;
 /**
  * The procedurally generated sandbox (`?level=world`, optionally `&seed=N`).
  * The whole world is generated from the seed when the level loads, then the
- * terrain streams in chunks around the player. See the plan doc for the
- * layers still to come (forests, secrets, loot).
+ * terrain streams in chunks around the player.
  */
 export class WorldLevel implements Level {
   readonly name = 'Procedural World';
@@ -121,11 +125,6 @@ export class WorldLevel implements Level {
     // Villages and the town, bandit camps and ruined fortresses.
     buildSettlements(game, map);
     buildOutposts(game, map);
-    for (const s of map.sites) {
-      const settled = s.kind === 'village' || s.kind === 'town';
-      if (settled) addLabel(game, `${s.name} · ${SITE_INFO[s.kind].label}`, [s.x, s.y + 7, s.z], 2.2, SITE_INFO[s.kind].color);
-    }
-
     this.addCaches(game);
     this.addBorder(game);
 
@@ -133,14 +132,25 @@ export class WorldLevel implements Level {
     const minder = new Entity('world-minder');
     minder.add(new Dormancy());
     minder.add(new KeepAboveGround(map));
-    minder.add(new WorldMapUi(map));
+    const hud = minder.add(new WorldHud(map));
+    minder.add(new WorldMapUi(map, hud));
+    minder.add(new WorldSound(map, hud));
+    minder.add(new Lantern());
     minder.add(new DistanceCull({ chest: 80, pickup: 70, door: 130, npc: 140, enemy: 150, ladder: 150 }));
     minder.add(new LightPool(lightSpots(map), () => ctrl?.feetPosition));
     game.world.spawn(minder);
+
+    // Work to do, and people to sell you what you need for it.
+    stockShops(game, map);
+    const talk = game.getSystem<DialogueSystem>('dialogue')!;
+    for (const tree of reeveTrees(map)) talk.register(tree);
+    game.getSystem<QuestSystem>('quests')?.start(VALLEY, true);
   }
 
   unload(game: Game): void {
     setSurfaceStyle('grid');
+    const talk = game.getSystem<DialogueSystem>('dialogue');
+    for (const r of this.map.reeves) talk?.unregister(reeveTree(r.site));
     const r = game.renderer;
     r.camera.far = this.savedFar;
     r.camera.updateProjectionMatrix();

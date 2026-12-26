@@ -22,6 +22,8 @@ export interface Context {
   game: Game;
   /** Id of the tree being run, so `visited` can default to it. */
   tree: string;
+  /** Who the player is talking to, when it's a conversation. */
+  npc?: import('../entities/Entity').Entity;
   /** The item being used, when effects run from an item's Use button. */
   item?: string;
 }

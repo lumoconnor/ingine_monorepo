@@ -1,14 +1,36 @@
 {
   "id": "villager-c",
   "speaker": "{npc.name}",
-  "start": "hello",
+  "start": [
+    {
+      "if": [
+        {
+          "if": "flag",
+          "flag": "world.valley-free"
+        }
+      ],
+      "node": "hero"
+    },
+    {
+      "node": "hello"
+    }
+  ],
   "nodes": {
     "hello": {
       "text": "Lovely weather for it. Whatever 'it' is.",
       "choices": [
-        { "text": "Have you lived here long?", "next": "long" },
-        { "text": "Heard anything interesting?", "next": "gossip" },
-        { "text": "Goodbye.", "next": null }
+        {
+          "text": "Have you lived here long?",
+          "next": "long"
+        },
+        {
+          "text": "Heard anything interesting?",
+          "next": "gossip"
+        },
+        {
+          "text": "Goodbye.",
+          "next": null
+        }
       ]
     },
     "long": {
@@ -17,6 +39,10 @@
     },
     "gossip": {
       "text": "They say there's old stonework at {npc.ruin}, from before anyone remembers. Folk who go poking about up there come back with stories. Some don't come back at all.",
+      "next": "hello"
+    },
+    "hero": {
+      "text": "No charge for you in {npc.place}, friend. Not that I sell anything.",
       "next": "hello"
     }
   }

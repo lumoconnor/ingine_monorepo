@@ -19,6 +19,12 @@ import '@ingine/engine/combat/Armour';
 import '@ingine/engine/inventory/models';
 import '@ingine/engine/world/propModels';
 import { loadModelAssets } from '@ingine/engine/render/models/ModelRegistry';
+import { GamepadInput, PadIndex, defaultPadHelp } from '@ingine/engine/input/GamepadInput';
+import { AudioSystem } from '@ingine/engine/audio/AudioSystem';
+import { Footsteps } from '@ingine/engine/audio/Footsteps';
+import { QuestSystem } from '@ingine/engine/quests/QuestSystem';
+import { ShopUi } from '@ingine/engine/shop/ShopUi';
+import { PRICES } from './levels/world/shops';
 import type { Level } from '@ingine/engine/world/Level';
 import { WorldLevel, DEFAULT_WORLD_SEED } from './levels/world/WorldLevel';
 
@@ -32,13 +38,29 @@ function pickLevel(): { level: Level; saveKey?: string } {
   if ((params.get('level') ?? import.meta.env.VITE_DEFAULT_LEVEL) === 'world') {
     const raw = parseInt(params.get('seed') ?? '', 10);
     const seed = Number.isFinite(raw) ? raw >>> 0 : DEFAULT_WORLD_SEED;
-    document.title = `Open World RPG — Procedural World (seed ${seed})`;
+    document.title = `The Valley (world ${seed})`;
     // Each world keeps its own save so positions never carry across worlds. The version goes up
-    // when the same seed builds a different world (v2: the 1 km resize and starting in a village).
-    return { level: new WorldLevel(seed), saveKey: `ingine.world.v2.${seed}` };
+    // when the same seed builds a different world (v2: the 1 km resize and starting in a village;
+    // v3: weathered hills, smoother rivers).
+    return { level: new WorldLevel(seed), saveKey: `ingine.world.v3.${seed}` };
   }
   return { level: new PlaygroundLevel() };
 }
+
+const WORLD_CONTROLS: [string, string][] = [
+  ['Mouse · W A S D', 'Look and move'],
+  ['Shift · Space · Ctrl or C', 'Sprint, jump, crouch'],
+  ['E', 'Talk, open, pick up, climb on'],
+  ['Left click', 'Strike or shoot. Hold for a heavy blow, or to draw a bow'],
+  ['Right click', 'Guard or aim'],
+  ['1 to 4 · R · T', 'Draw a weapon, reload, switch arrows'],
+  ['M', 'Map, quests and travel'],
+  ['Tab', 'Bag'],
+  ['L', 'Lantern'],
+  ['F5 · F9', 'Save, load (it also saves by itself)'],
+  ['F · Backspace', 'Fullscreen, back to the start if stuck'],
+  ['Esc', 'Pause'],
+];
 
 async function main(): Promise<void> {
   registerContent();
@@ -48,12 +70,30 @@ async function main(): Promise<void> {
   game.addSystem(new CombatSystem());
   game.addSystem(new CombatFx());
   game.addSystem(new CombatAudio());
-  game.addSystem(new Hud(container));
-  game.addSystem(new TouchControls(container));
+  const world = level instanceof WorldLevel;
+  game.addSystem(new Hud(container, world ? { title: 'The Valley', debug: false, controls: WORLD_CONTROLS } : {}));
+  const touch = game.addSystem(new TouchControls(container));
+  if (world) {
+    touch.addButton({ label: 'Map', key: 'KeyM' });
+    touch.addButton({ label: 'Lamp', key: 'KeyL' });
+  }
+  // PS5 / Xbox controllers.
+  game.addSystem(
+    new GamepadInput({
+      buttons: { [PadIndex.left]: { key: 'KeyM' }, [PadIndex.right]: { key: 'KeyL' } },
+      help: [...defaultPadHelp, ['D-pad ←', 'Map and quests'], ['D-pad →', 'Lantern']],
+    }),
+  );
   game.addSystem(new DialogueSystem(dialogueTrees));
   game.addSystem(new DialogueUi(container));
   game.addSystem(new InventorySystem());
   game.addSystem(new InventoryUi(container));
+  if (world) {
+    game.addSystem(new QuestSystem());
+    game.addSystem(new ShopUi(container, { prices: PRICES, currency: 'gold' }));
+    game.addSystem(new AudioSystem('ingine.world.audio'));
+    game.addSystem(new Footsteps());
+  }
   game.addSystem(new SaveSystem({ key: saveKey }));
 
   await game.init();
@@ -71,6 +111,9 @@ async function main(): Promise<void> {
     inventory: game.getSystem('inventory'),
     saves: game.getSystem('save'),
     combat: game.getSystem('combat'),
+    quests: game.getSystem('quests'),
+    shop: game.getSystem('shop'),
+    audio: game.getSystem('audio'),
     worldgen: level instanceof WorldLevel ? level : undefined,
   });
 }

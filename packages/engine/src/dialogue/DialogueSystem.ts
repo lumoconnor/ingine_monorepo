@@ -62,6 +62,11 @@ export class DialogueSystem implements System {
     this.trees.set(tree.id, tree);
   }
 
+  /** Take a tree out again (a level that made its own is going away). */
+  unregister(id: string): void {
+    this.trees.delete(id);
+  }
+
   has(id: string): boolean {
     return this.trees.has(id);
   }
@@ -89,7 +94,7 @@ export class DialogueSystem implements System {
       console.warn(`No dialogue "${treeId}"`);
       return false;
     }
-    const ctx: Context = { game: this.game, tree: tree.id };
+    const ctx: Context = { game: this.game, tree: tree.id, npc };
     const node =
       typeof tree.start === 'string' ? tree.start : tree.start.find((r) => testAll(ctx, r.if))?.node;
     if (!node) return false;

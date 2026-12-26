@@ -105,6 +105,13 @@ const ItemModels: Record<string, () => THREE.Object3D> = {
     lf.scale.set(1.6, 0.25, 0.8);
     return group(fruit, st, lf);
   },
+  parcel: () => {
+    const wrap = at(new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.2), mat(0x9a7a50, 0.95)), 0, 0.08, 0);
+    const long = at(new THREE.Mesh(new THREE.BoxGeometry(0.286, 0.166, 0.012), label), 0, 0.08, 0);
+    const cross = at(new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.166, 0.206), label), 0.03, 0.08, 0);
+    const knot = at(new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), label), 0.03, 0.168, 0);
+    return group(wrap, long, cross, knot);
+  },
   note: () => {
     const sheet = at(new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.002, 0.2), paper), 0, 0.001, 0);
     const g = group(sheet);

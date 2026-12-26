@@ -244,7 +244,7 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
 
   // --- 3. Press into the terrain -------------------------------------------------
   const mask = carve(map, roads);
-  softenBanks(map);
+  softenBanks(map, mask);
   // Road heights are final now: read them back so decks, markers and checks agree with the ground.
   for (const r of roads) for (const p of r.points) if (!p.bridge) p.y = g.heightAt(p.x, p.z);
   return { roads, bridges, mask };
@@ -315,6 +315,18 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
     }
     for (let i = 0; i < line.length; i++) y[i] = tmp[i];
   }
+  // Where it's still too steep, spread the climb further along: cut into the top, bank up the bottom.
+  const grade = kind === 'road' ? 0.22 : 0.4;
+  for (let pass = 0; pass < 30; pass++) {
+    const limit = (i: number, from: number) => {
+      if (pinned[i]) return;
+      const most = grade * Math.hypot(line[i].x - line[from].x, line[i].z - line[from].z);
+      const mid = Math.max(y[from] - most, Math.min(y[from] + most, y[i]));
+      y[i] = (y[i] + mid) / 2;
+    };
+    for (let i = 1; i < line.length; i++) limit(i, i - 1);
+    for (let i = line.length - 2; i >= 0; i--) limit(i, i + 1);
+  }
 
   return {
     kind,
@@ -378,7 +390,8 @@ function carve(map: WorldMap, roads: Road[]): Float32Array {
     // The bigger the cut or fill, the wider the shoulder.
     const shoulder = Math.min(reach - 1, 2.5 + Math.abs(y - h) * 1.6);
     const t = smoothstep(d, hw + 0.4, hw + 0.4 + shoulder);
-    g.heights[k] = besideWater(shore, k, h, y + (h - y) * t);
+    // The road itself keeps its even grade; only its shoulders give way to the water.
+    g.heights[k] = t === 0 ? y : besideWater(shore, k, h, y + (h - y) * t);
     mask[k] = (1 - smoothstep(d, hw - 0.3, hw + 1.1)) * (hw > 2 ? 1 : 0.8);
   }
   return mask;

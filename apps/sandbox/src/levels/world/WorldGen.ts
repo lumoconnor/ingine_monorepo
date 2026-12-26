@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { appointReeves, planBounties, type Bounty, type Reeve } from './bounties';
 import { Noise2D } from '@ingine/engine/utils/noise';
 import { HeightGrid } from '@ingine/engine/procgen/HeightGrid';
 import { weather } from '@ingine/engine/procgen/erosion';
@@ -92,6 +93,9 @@ export class WorldMap implements TerrainSource {
   trees: TreeInstance[] = [];
   /** Hidden caches. */
   caches: Cache[] = [];
+  /** Who speaks for each settlement, and the work they have going. */
+  reeves: Reeve[] = [];
+  bounties: Bounty[] = [];
   readonly spawn = new THREE.Vector3();
   spawnYaw = 0;
   /** The village (or town) you start in, if one was safe enough. */
@@ -322,10 +326,12 @@ export function generateWorld(settings: WorldSettings): WorldMap {
   map.net = buildRoads(map, map.sites);
   map.classify();
   map.settlements = layoutSettlements(map, map.sites);
+  map.reeves = appointReeves(map);
   spawnInVillage(map);
   map.outposts = layoutOutposts(map, map.sites);
   map.trees = plantForest(map);
   map.caches = hideCaches(map, map.trees);
+  map.bounties = planBounties(map);
   map.spawn.y = g.heightAt(map.spawn.x, map.spawn.z) + 0.05;
   map.genMs = performance.now() - t0;
   return map;
@@ -397,9 +403,8 @@ function spawnInVillage(map: WorldMap): void {
   }
 }
 
-/** Open ground on a settlement's square, a few strides from the well, facing it. */
-function squareSpot(map: WorldMap, st: Settlement): { x: number; z: number; yaw: number } | null {
-  const sq = st.square;
+/** How much room there is to stand at a point in a settlement: metres clear of anything solid (capped at 4). */
+export function standingRoom(map: WorldMap, st: Settlement): (x: number, z: number) => number {
   /** Distance from (x, z) to a segment. */
   const toSeg = (x: number, z: number, ax: number, az: number, bx: number, bz: number) => {
     const vx = bx - ax;
@@ -407,8 +412,7 @@ function squareSpot(map: WorldMap, st: Settlement): { x: number; z: number; yaw:
     const t = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz || 1)));
     return Math.hypot(ax + vx * t - x, az + vz * t - z);
   };
-  /** Room to stand: metres of clearance from everything solid (capped at 4). */
-  const clearance = (x: number, z: number): number => {
+  return (x, z) => {
     let c = 4;
     for (const b of st.buildings) {
       // Into the building's frame: distance outside its footprint.
@@ -431,6 +435,12 @@ function squareSpot(map: WorldMap, st: Settlement): { x: number; z: number; yaw:
     if (wl === wl) c = -1;
     return c;
   };
+}
+
+/** Open ground on a settlement's square, a few strides from the well, facing it. */
+export function squareSpot(map: WorldMap, st: Settlement): { x: number; z: number; yaw: number } | null {
+  const sq = st.square;
+  const clearance = standingRoom(map, st);
   let best: { x: number; z: number; yaw: number } | null = null;
   let bestScore = -Infinity;
   const want = Math.max(3.5, sq.r * 0.7);

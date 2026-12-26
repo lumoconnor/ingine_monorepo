@@ -109,14 +109,14 @@ export function placeSites(map: WorldMap, waterDist: Int16Array): Site[] {
       score: (_x, _z, h, rel, w) => (h > 85 ? -Infinity : -rel * 3 - Math.min(w, 200) * 0.06),
     },
     {
-      kind: 'ruin', count: 4 + Math.floor(rand() * 3), inner: 780 * k, maxRelief: 14, gapSame: 180, gapOther: 110, gapSpawn: 120,
+      kind: 'ruin', count: 4 + Math.floor(rand() * 3), inner: 780 * k, maxRelief: 19, gapSame: 160, gapOther: 110, gapSpawn: 120,
       score: (x, z, h, rel) => {
         if (h < 45 || h > 150) return -Infinity;
         // Prominence: how far the spot stands above the land 90 m around it.
         let ring = 0;
         for (let a = 0; a < 8; a++) ring += g.heightAt(x + Math.cos(a * 0.785) * 90, z + Math.sin(a * 0.785) * 90);
         const prom = h - ring / 8;
-        return prom < 8 ? -Infinity : prom * 2 - rel * 2;
+        return prom < 5 ? -Infinity : prom * 2 - rel * 2;
       },
     },
     {
@@ -229,15 +229,15 @@ export function besideWater(shore: Shoreline, k: number, h: number, to: number):
   return Math.max(to, Math.min(h, wl + 0.4));
 }
 
-/** Rounds off the banks once sites and roads have been cut into them. */
-export function softenBanks(map: WorldMap, passes = 4): void {
+/** Rounds off the banks once sites and roads have been cut into them, leaving the roads (`road` > 0) be. */
+export function softenBanks(map: WorldMap, road: Float32Array, passes = 4): void {
   const g = map.grid;
   const G = g.n;
   const { dist, level } = shoreline(map);
   const cells: number[] = [];
   for (let k = 0; k < G * G; k++) {
     const x = k % G;
-    if (dist[k] > 0 && dist[k] < 15 && x > 0 && x < G - 1 && k >= G && k < G * (G - 1)) cells.push(k);
+    if (road[k] <= 0 && dist[k] > 0 && dist[k] < 15 && x > 0 && x < G - 1 && k >= G && k < G * (G - 1)) cells.push(k);
   }
   const next = new Float32Array(cells.length);
   for (let pass = 0; pass < passes; pass++) {

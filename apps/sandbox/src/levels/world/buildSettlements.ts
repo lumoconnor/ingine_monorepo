@@ -7,6 +7,7 @@ import { addChest } from '@ingine/engine/world/containers';
 import { addItemPickup } from '@ingine/engine/inventory/pickups';
 import { guessSurface } from '@ingine/engine/render/surfaces';
 import { mulberry32 } from '@ingine/engine/procgen/random';
+import { addBedSpot } from './beds';
 import { rollLoot } from './loot';
 import type { WorldMap } from './WorldGen';
 import { STONE, STONE_DARK, type Building } from './settlements';
@@ -74,6 +75,8 @@ export function buildSettlements(game: Game, map: WorldMap): void {
       const ix = h.w / 2 - 0.35;
       const iz = h.d / 2 - 0.35;
       const at = (lx: number, lz: number): [number, number] => [h.x + lx * Math.cos(h.yaw) + lz * Math.sin(h.yaw), h.z - lx * Math.sin(h.yaw) + lz * Math.cos(h.yaw)];
+      const [bx, bz] = at(-ix + 0.5, -iz + 1.0);
+      addBedSpot(game, { id: h.id, position: [bx, h.floorY, bz], yaw: h.yaw });
       if (rand() < 0.35) {
         const [x, z] = at(-ix + 0.6, -iz + 2.5);
         addChest(game, { id: `${h.id}:chest`, position: [x, h.floorY, z], facingDeg: (h.yaw * 180) / Math.PI, contents: rollLoot('house', rand) });

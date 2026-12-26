@@ -70,7 +70,7 @@ export function validateTree(tree: DialogueTree): void {
     checkRef(`${w}.next`, n.next);
     if (n.choices !== undefined) {
       if (!Array.isArray(n.choices) || n.choices.length === 0) err(w, '"choices" must be a non-empty list');
-      else if (n.choices.length > 9) err(w, 'at most 9 choices (number keys 1-9)');
+      else if (n.choices.filter((c) => !c.if).length > 9) err(w, 'at most 9 choices at once (number keys 1-9)');
       if (n.next !== undefined) err(w, 'has both "choices" and "next"; use one');
       n.choices?.forEach((c, i) => {
         const cw = `${w}.choices[${i}]`;

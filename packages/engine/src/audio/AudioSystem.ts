@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from '../core/Game';
 import type { System } from '../core/System';
-import { midiHz, noise, pad, tone } from './synth';
+import { midiHz, noise, pad, tone, whiteNoise } from './synth';
 
 /**
  * A sound: schedule it at time `t` into `out`. `v` is loudness 0..1 and
@@ -73,6 +73,9 @@ export class AudioSystem implements System {
   played: Record<string, number> = {};
   /** Sounds that threw while being scheduled (a bad sound never stops the game). */
   errors = 0;
+  /** Levels asked for by `ambient` (for checks; kept even with no audio). */
+  readonly ambience = new Map<string, number>();
+  private beds = new Map<string, { f: BiquadFilterNode; g: GainNode }>();
   /** The track asked for (playing once audio has started). */
   musicId: string | null = null;
   private wanted: MusicTrack | null = null;
@@ -188,6 +191,35 @@ export class AudioSystem implements System {
     } catch {
       this.errors++;
     }
+  }
+
+  /**
+   * A sound that's always there (wind, running water): filtered noise under
+   * `name`, eased to `level` 0..1. Call it as often as the level changes;
+   * it starts by itself once audio is allowed.
+   */
+  ambient(name: string, o: { type: BiquadFilterType; freq: number; q?: number }, level: number): void {
+    this.ambience.set(name, level);
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus) return;
+    let b = this.beds.get(name);
+    if (!b) {
+      if (level < 0.005) return;
+      const src = ctx.createBufferSource();
+      src.buffer = whiteNoise(ctx);
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = o.type;
+      f.Q.value = o.q ?? 0.7;
+      f.frequency.value = o.freq;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.sfxBus);
+      src.start();
+      this.beds.set(name, (b = { f, g }));
+    }
+    b.g.gain.setTargetAtTime(level, ctx.currentTime, 0.4);
+    b.f.frequency.setTargetAtTime(o.freq, ctx.currentTime, 0.6);
   }
 
   /** Switch the background music (crossfades). null for silence. */
