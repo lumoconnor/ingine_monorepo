@@ -175,7 +175,7 @@ function clumpGeometry(): THREE.BufferGeometry {
     const r = 0.05 + (b % 3) * 0.07;
     const lean = 0.16 + (b % 4) * 0.07;
     const h = 0.7 + ((b * 7) % 5) * 0.08;
-    const w = 0.026;
+    const w = 0.019;
     const cx = Math.cos(a);
     const cz = Math.sin(a);
     const i = pos.length / 3;

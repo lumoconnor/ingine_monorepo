@@ -8,6 +8,8 @@ import { RigidBodyComponent } from '@ingine/engine/physics/RigidBodyComponent';
 import { TerrainStreamer } from '@ingine/engine/world/terrain/TerrainStreamer';
 import { terrainMaterial } from '@ingine/engine/world/terrain/terrainMaterial';
 import { Grass } from '@ingine/engine/world/vegetation/Grass';
+import { DistanceCull } from '@ingine/engine/world/DistanceCull';
+import { LightPool } from '@ingine/engine/render/LightPool';
 import { DayNight } from '@ingine/engine/world/sky/DayNight';
 import { setSurfaceStyle } from '@ingine/engine/render/materials';
 import { WaterBody } from '@ingine/engine/world/water/WaterGrid';
@@ -22,6 +24,7 @@ import { addChest } from '@ingine/engine/world/containers';
 import { createPlayer } from '@ingine/engine/gameplay/player/createPlayer';
 import { PlayerController } from '@ingine/engine/gameplay/player/PlayerController';
 import { generateWorld, type WorldMap } from './WorldGen';
+import { lightSpots } from './lights';
 import { WorldMapUi } from './WorldMapUi';
 
 /** The world everyone gets unless they pick another seed. */
@@ -109,8 +112,8 @@ export class WorldLevel implements Level {
         sample: (x, z, out) => map.grassAt(x, z, out),
         focus: () => ctrl?.feetPosition ?? map.spawn,
         // Phones and tablets get a smaller, sparser field.
-        radius: touch ? 34 : 56,
-        spacing: touch ? 0.85 : 0.6,
+        radius: touch ? 34 : 52,
+        spacing: touch ? 0.75 : 0.42,
       }),
     );
     game.world.spawn(meadow);
@@ -131,6 +134,8 @@ export class WorldLevel implements Level {
     minder.add(new Dormancy());
     minder.add(new KeepAboveGround(map));
     minder.add(new WorldMapUi(map));
+    minder.add(new DistanceCull({ chest: 80, pickup: 70, door: 130, npc: 140, enemy: 150, ladder: 150 }));
+    minder.add(new LightPool(lightSpots(map), () => ctrl?.feetPosition));
     game.world.spawn(minder);
   }
 

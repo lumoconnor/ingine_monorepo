@@ -34,8 +34,8 @@ export const Biome = {
 export type Biome = (typeof Biome)[keyof typeof Biome];
 
 export const BIOME_INFO: { name: string; color: number }[] = [
-  { name: 'Meadow', color: 0x7ea65a },
-  { name: 'Dry grass hills', color: 0xa3a862 },
+  { name: 'Meadow', color: 0x6f8f4e },
+  { name: 'Dry grass hills', color: 0x9a9a5c },
   { name: 'Forest floor', color: 0x557d3c },
   { name: 'Alpine scrub', color: 0x7f8a68 },
   { name: 'Rock', color: 0x8a8378 },

@@ -27,11 +27,11 @@ interface Key {
 }
 
 const KEYS: Key[] = [
-  { at: -0.3, zenith: 0x070d1f, horizon: 0x16223c, light: 0x9db8f0, power: 0.55, skyFill: 0x5a74ad, groundFill: 0x1c2430, fill: 0.75 },
-  { at: -0.08, zenith: 0x16264d, horizon: 0x5b5a7e, light: 0x9db8f0, power: 0.15, skyFill: 0x7482b8, groundFill: 0x2c2b36, fill: 0.85 },
-  { at: 0.05, zenith: 0x35609e, horizon: 0xf0a870, light: 0xff9a55, power: 1.3, skyFill: 0xb9bfe0, groundFill: 0x5a4a40, fill: 1.15 },
-  { at: 0.28, zenith: 0x3a78c0, horizon: 0xcfdbe2, light: 0xffdfb0, power: 3.1, skyFill: 0xcfe2ff, groundFill: 0x6d6a50, fill: 1.5 },
-  { at: 0.8, zenith: 0x2f6fbd, horizon: 0xb4d2e8, light: 0xfff0da, power: 3.6, skyFill: 0xd3e6ff, groundFill: 0x75785a, fill: 1.6 },
+  { at: -0.3, zenith: 0x070d1f, horizon: 0x16223c, light: 0x9db8f0, power: 1.15, skyFill: 0x6d8bcb, groundFill: 0x2a3444, fill: 1.5 },
+  { at: -0.08, zenith: 0x16264d, horizon: 0x5b5a7e, light: 0x9db8f0, power: 0.3, skyFill: 0x8794c8, groundFill: 0x3a3a48, fill: 1.55 },
+  { at: 0.05, zenith: 0x35609e, horizon: 0xf0a870, light: 0xff9a55, power: 2.2, skyFill: 0xc4c6e2, groundFill: 0x6a594c, fill: 1.6 },
+  { at: 0.28, zenith: 0x3a78c0, horizon: 0xcfdbe2, light: 0xffdfb0, power: 2.8, skyFill: 0xc6dcff, groundFill: 0x6d6a50, fill: 1.5 },
+  { at: 0.8, zenith: 0x2f6fbd, horizon: 0xb4d2e8, light: 0xfff0da, power: 3.1, skyFill: 0xc8deff, groundFill: 0x75785a, fill: 1.4 },
 ];
 
 const _a = new THREE.Color();
@@ -81,6 +81,7 @@ export class DayNight extends Component {
     const old = {
       fog: scene.fog, background: scene.background, sun: sun.color.clone(), power: sun.intensity,
       sky: hemi.color.clone(), ground: hemi.groundColor.clone(), fill: hemi.intensity, offset: sunOffset.clone(),
+      bias: sun.shadow.normalBias,
     };
     this.airFog = new THREE.Fog(0xffffff, this.o.fog.near, this.o.fog.far);
     scene.fog = this.airFog;
@@ -89,7 +90,10 @@ export class DayNight extends Component {
     this.dome.frustumCulled = false;
     this.dome.renderOrder = -10;
     scene.add(this.dome);
+    // A low sun rakes across rough ground: more room between a surface and its own shadow, or it stripes.
+    sun.shadow.normalBias = 0.06;
     this.before = () => {
+      sun.shadow.normalBias = old.bias;
       scene.fog = old.fog;
       scene.background = old.background;
       sun.color.copy(old.sun);

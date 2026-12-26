@@ -18,6 +18,7 @@ const DOORS: Partial<Record<Building['kind'], { width: number; height: number }>
   inn: { width: 1.4, height: 2.3 },
   barn: { width: 2.8, height: 3 },
 };
+const HAIR = [0x2b2018, 0x4a3020, 0x6b4526, 0x8f6a3a, 0xb08a52, 0x8a8a86, 0x7a3a1e];
 const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
 
 /**
@@ -117,6 +118,12 @@ export function buildSettlements(game: Game, map: WorldMap): void {
         color: v.color,
         skin: v.skin,
         hat: v.hat,
+        figure: {
+          hair: HAIR[hashId(v.id + ':hair') % HAIR.length],
+          gown: v.role !== 'guard' && hashId(v.id + ':gown') % 5 < 2,
+          apron: v.role === 'merchant' || (v.role === 'villager' && hashId(v.id + ':apron') % 4 === 0),
+          spear: v.role === 'guard',
+        },
         tagRange: 9,
         vars: { ...vars, name: v.name },
         wander: v.path.length > 1

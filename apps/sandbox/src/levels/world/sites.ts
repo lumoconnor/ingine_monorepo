@@ -155,12 +155,13 @@ export function placeSites(map: WorldMap, waterDist: Int16Array): Site[] {
     }
   }
 
-  for (const s of sites) flatten(map, s);
+  const shore = shoreline(map);
+  for (const s of sites) flatten(map, s, shore);
   return sites;
 }
 
 /** Level the ground under a site and ease it into the land around. */
-function flatten(map: WorldMap, s: Site): void {
+function flatten(map: WorldMap, s: Site, shore: Shoreline): void {
   const g = map.grid;
   const blend = Math.max(12, s.radius * 0.6);
   const R = s.radius + blend;
@@ -170,12 +171,88 @@ function flatten(map: WorldMap, s: Site): void {
     for (let ix = Math.max(0, a.ix); ix <= Math.min(g.n - 1, b.ix); ix++) {
       const d = Math.hypot(g.minX + ix * g.cell - s.x, g.minZ + iz * g.cell - s.z);
       if (d >= R) continue;
-      const wl = map.wet[iz * g.n + ix];
-      if (wl === wl) continue;
+      const k = iz * g.n + ix;
+      if (shore.dist[k] === 0) continue;
       const t = smoothstep(d, s.radius, R);
       const h = g.at(ix, iz);
-      g.set(ix, iz, s.y + (h - s.y) * t);
+      g.set(ix, iz, besideWater(shore, k, h, s.y + (h - s.y) * t));
     }
+  }
+}
+
+export interface Shoreline {
+  /** Metres to the nearest water: 0 in it, Infinity beyond ~15 m. */
+  dist: Float32Array;
+  /** The level of that water. */
+  level: Float32Array;
+}
+
+/** For dry ground within ~15 m of water: how far the nearest water is, and how high it stands. */
+export function shoreline(map: WorldMap): Shoreline {
+  const g = map.grid;
+  const G = g.n;
+  const dist = new Float32Array(G * G).fill(Infinity);
+  const level = new Float32Array(G * G);
+  for (let k = 0; k < G * G; k++) {
+    const wl = map.wet[k];
+    if (wl === wl && wl > g.heights[k] - 0.05) [dist[k], level[k]] = [0, wl];
+  }
+  // Two sweeps, each cell learning from the neighbours already done.
+  const near: [number, number, number][] = [[-1, 0, 1], [0, -1, 1], [-1, -1, Math.SQRT2], [1, -1, Math.SQRT2]];
+  for (const way of [1, -1]) {
+    for (let n = 0; n < G * G; n++) {
+      const k = way > 0 ? n : G * G - 1 - n;
+      const ix = k % G;
+      const iz = (k / G) | 0;
+      for (const [dx, dz, step] of near) {
+        const x = ix + dx * way;
+        const z = iz + dz * way;
+        if (x < 0 || z < 0 || x >= G || z >= G) continue;
+        const o = z * G + x;
+        const d = dist[o] + step * g.cell;
+        if (d < dist[k] && d < 15) [dist[k], level[k]] = [d, level[o]];
+      }
+    }
+  }
+  return { dist, level };
+}
+
+/**
+ * Earthworks beside water: from height `h` toward `to`, but an embankment slopes down to the
+ * water rather than ending in a sheer wall, and a cutting never lets the water in.
+ */
+export function besideWater(shore: Shoreline, k: number, h: number, to: number): number {
+  const d = shore.dist[k];
+  if (d === Infinity) return to;
+  const wl = shore.level[k];
+  if (to > h) return Math.min(to, Math.max(h, wl + 0.4 + d * 1.2));
+  return Math.max(to, Math.min(h, wl + 0.4));
+}
+
+/** Rounds off the banks once sites and roads have been cut into them. */
+export function softenBanks(map: WorldMap, passes = 4): void {
+  const g = map.grid;
+  const G = g.n;
+  const { dist, level } = shoreline(map);
+  const cells: number[] = [];
+  for (let k = 0; k < G * G; k++) {
+    const x = k % G;
+    if (dist[k] > 0 && dist[k] < 15 && x > 0 && x < G - 1 && k >= G && k < G * (G - 1)) cells.push(k);
+  }
+  const next = new Float32Array(cells.length);
+  for (let pass = 0; pass < passes; pass++) {
+    cells.forEach((k, i) => {
+      let sum = g.heights[k] * 2;
+      let n = 2;
+      for (const o of [k - 1, k + 1, k - G, k + G]) {
+        if (dist[o] === 0) continue;
+        sum += g.heights[o];
+        n++;
+      }
+      // The bank still holds the water in.
+      next[i] = Math.max(sum / n, Math.min(g.heights[k], level[k] + 0.4));
+    });
+    cells.forEach((k, i) => (g.heights[k] = next[i]));
   }
 }
 

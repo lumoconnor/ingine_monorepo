@@ -187,9 +187,9 @@ function flowingMaterial(w: WaterGrid, ground: HeightGrid): THREE.MeshStandardMa
       .replace(
         '#include <opaque_fragment>',
         /* glsl */ `
-        // The sky in it: hardly any looking straight down, nearly all of it across the water.
+        // The sky in it: hardly any looking straight down, most of it across the water.
         vec3 eye = normalize(vViewPosition);
-        float fres = 0.03 + 0.85 * pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 4.0);
+        float fres = 0.02 + 0.7 * pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 5.0);
         vec3 up = normalize((vec4(reflect(-eye, normal), 0.0) * viewMatrix).xyz);
         vec3 sky = mix(uHorizon, uZenith, pow(clamp(up.y, 0.0, 1.0), 0.55));
         fres *= (1.0 - foam) * smoothstep(0.0, 0.2, deep) * float(gl_FrontFacing);

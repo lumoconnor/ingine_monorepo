@@ -93,7 +93,8 @@ export class Game {
     this.rafId = requestAnimationFrame(this.frame);
 
     // Clamp large gaps (tab switch, breakpoint) so we don't fast-forward.
-    const delta = Math.min((now - this.lastTime) / 1000, 0.25) * this.timeScale;
+    // Never negative: after a slow load, the first frame's timestamp can lie before start() was called.
+    const delta = Math.max(0, Math.min((now - this.lastTime) / 1000, 0.25)) * this.timeScale;
     this.lastTime = now;
     this.accumulator += delta;
     this.elapsed += delta;

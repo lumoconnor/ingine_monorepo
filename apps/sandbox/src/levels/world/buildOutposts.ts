@@ -74,7 +74,7 @@ export function buildOutposts(game: Game, map: WorldMap): void {
     }
     b.build(game, `outpost:${o.site}`);
     if (ladder) addLadder(game, { ...ladder, color: WOOD });
-    if (o.fire) addFirePit(game, { name: `fire:${o.site}`, position: [o.fire.x, o.fire.y, o.fire.z] });
+    if (o.fire) addFirePit(game, { name: `fire:${o.site}`, position: [o.fire.x, o.fire.y, o.fire.z], light: false });
     if (o.chest) addChest(game, { id: o.chest.id, position: [o.chest.x, o.chest.y, o.chest.z], facingDeg: deg(o.chest.facing), contents: o.chest.contents });
     for (const g of o.guards) {
       addEnemy(game, { id: g.id, archetype: g.archetype, position: [g.x, g.y + 0.05, g.z], facingDeg: deg(g.facing) });

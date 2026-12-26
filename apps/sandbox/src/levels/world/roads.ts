@@ -1,7 +1,7 @@
 import { MinHeap } from '@ingine/engine/procgen/MinHeap';
 import { smoothstep } from '@ingine/engine/procgen/fractal';
 import type { WorldMap } from './WorldGen';
-import type { Site } from './sites';
+import { besideWater, shoreline, softenBanks, type Site } from './sites';
 import { LINE_STEP } from './hydrology';
 
 export interface RoadPoint {
@@ -244,6 +244,7 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
 
   // --- 3. Press into the terrain -------------------------------------------------
   const mask = carve(map, roads);
+  softenBanks(map);
   // Road heights are final now: read them back so decks, markers and checks agree with the ground.
   for (const r of roads) for (const p of r.points) if (!p.bridge) p.y = g.heightAt(p.x, p.z);
   return { roads, bridges, mask };
@@ -334,27 +335,36 @@ function carve(map: WorldMap, roads: Road[]): Float32Array {
   const reach = 15;
   for (const r of roads) {
     const hw = r.width / 2;
-    for (const p of r.points) {
+    // Distance and height come from the line between points, not the nearest point: no steps in the banks.
+    for (let i = 0; i + 1 < r.points.length; i++) {
+      const p = r.points[i];
+      const q = r.points[i + 1];
+      const vx = q.x - p.x;
+      const vz = q.z - p.z;
+      const len2 = vx * vx + vz * vz || 1;
       const R = hw + reach;
-      const x0 = Math.max(0, Math.floor((p.x - R - g.minX) / g.cell));
-      const x1 = Math.min(G - 1, Math.ceil((p.x + R - g.minX) / g.cell));
-      const z0 = Math.max(0, Math.floor((p.z - R - g.minZ) / g.cell));
-      const z1 = Math.min(G - 1, Math.ceil((p.z + R - g.minZ) / g.cell));
+      const x0 = Math.max(0, Math.floor((Math.min(p.x, q.x) - R - g.minX) / g.cell));
+      const x1 = Math.min(G - 1, Math.ceil((Math.max(p.x, q.x) + R - g.minX) / g.cell));
+      const z0 = Math.max(0, Math.floor((Math.min(p.z, q.z) - R - g.minZ) / g.cell));
+      const z1 = Math.min(G - 1, Math.ceil((Math.max(p.z, q.z) + R - g.minZ) / g.cell));
       for (let iz = z0; iz <= z1; iz++) {
         const z = g.minZ + iz * g.cell;
         for (let ix = x0; ix <= x1; ix++) {
-          const d = Math.hypot(g.minX + ix * g.cell - p.x, z - p.z);
+          const x = g.minX + ix * g.cell;
+          const t = Math.max(0, Math.min(1, ((x - p.x) * vx + (z - p.z) * vz) / len2));
+          const d = Math.hypot(p.x + vx * t - x, p.z + vz * t - z);
           const k = iz * G + ix;
           // A wide road wins over a path where they meet.
           if (d - hw < D[k] - HW[k]) {
             D[k] = d;
-            Y[k] = p.y;
+            Y[k] = p.y + (q.y - p.y) * t;
             HW[k] = hw;
           }
         }
       }
     }
   }
+  const shore = shoreline(map);
   const mask = new Float32Array(G * G);
   for (let k = 0; k < G * G; k++) {
     const d = D[k];
@@ -368,7 +378,7 @@ function carve(map: WorldMap, roads: Road[]): Float32Array {
     // The bigger the cut or fill, the wider the shoulder.
     const shoulder = Math.min(reach - 1, 2.5 + Math.abs(y - h) * 1.6);
     const t = smoothstep(d, hw + 0.4, hw + 0.4 + shoulder);
-    g.heights[k] = y + (h - y) * t;
+    g.heights[k] = besideWater(shore, k, h, y + (h - y) * t);
     mask[k] = (1 - smoothstep(d, hw - 0.3, hw + 1.1)) * (hw > 2 ? 1 : 0.8);
   }
   return mask;
