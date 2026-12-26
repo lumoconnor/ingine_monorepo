@@ -180,9 +180,9 @@ src/
     water/WaterGrid.ts       rivers and lakes on a grid (surface height + current per vertex), WaterBody draws and registers it
   procgen/
     random.ts                seeded hashes and per-layer sub-seeds
-    fractal.ts               ridged multifractal, smoothstep
+    fractal.ts               smoothstep
     MinHeap.ts               priority queue for flood fills and A*
-    erosion.ts               rain erosion for the land
+    erosion.ts               raises mountains and lets running water carve them
     HeightGrid.ts            the world's height map: exact heightAt on the collider's triangles, normals, slope
   config/
     bindings.ts              action -> key bindings

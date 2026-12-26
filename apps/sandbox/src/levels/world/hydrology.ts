@@ -1,4 +1,5 @@
 import { WaterGrid } from '@ingine/engine/world/water/WaterGrid';
+import { Noise2D } from '@ingine/engine/utils/noise';
 import { mulberry32, subSeed } from '@ingine/engine/procgen/random';
 import type { HeightGrid } from '@ingine/engine/procgen/HeightGrid';
 import { smoothstep } from '@ingine/engine/procgen/fractal';
@@ -174,7 +175,19 @@ export function generateWater(grid: HeightGrid, seed: number, avoid: { x: number
           break;
         }
         owner[c] = r;
-        if (lake && lake.mask[c]) break;
+        if (lake && lake.mask[c]) {
+          // On past the shallows, so the channel opens into deep water.
+          let x = c % N;
+          let z = (c / N) | 0;
+          const lx = Math.round((lake.x - water.minX) / wcell);
+          const lz = Math.round((lake.z - water.minZ) / wcell);
+          for (let k = 0; k < 9 && lake.mask[z * N + x]; k++) {
+            x += Math.sign(lx - x);
+            z += Math.sign(lz - z);
+            if (lake.mask[z * N + x]) cells.push(z * N + x);
+          }
+          break;
+        }
       }
       routes.push({ cells, joins });
     });
@@ -241,7 +254,7 @@ export function generateWater(grid: HeightGrid, seed: number, avoid: { x: number
   }
 
   // --- 5. Carve ---------------------------------------------------------------
-  const bank = carve(grid, water, rivers, lake?.mask ?? null);
+  const bank = carve(grid, water, rivers, lake?.mask ?? null, new Noise2D(subSeed(seed, 'gorge')));
   return { water, bank, lake: lake ? { x: lake.x, z: lake.z, level: lake.level, area: lake.area } : null, rivers, falls };
 }
 
@@ -388,7 +401,7 @@ function makeLake(grid: HeightGrid, water: WaterGrid, rand: () => number, avoid:
  * Press every river into the ground and write its surface and current into
  * the water grid. Returns the distance of every vertex from its channel.
  */
-function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Uint8Array | null): Float32Array {
+function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Uint8Array | null, rock: Noise2D): Float32Array {
   const G = grid.n;
   const S = new Float32Array(G * G).fill(Infinity); // distance outside the channel edge (negative inside)
   const SL = new Float32Array(G * G); // water level beside this vertex
@@ -401,6 +414,8 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
   const reach = 72;
 
   const SR = new Int8Array(G * G).fill(-1);
+  /** 1 at a spring, 0 a stroll downstream: the valley opens gradually instead of starting as a pit. */
+  const HEAD = new Float32Array(G * G);
   for (let ri = 0; ri < rivers.length; ri++) {
     const P = rivers[ri].points;
     // Walls take their height from a level that eases down past each waterfall. Straight off the
@@ -452,6 +467,7 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
             SL[k] = level;
             SW[k] = wall[i] + (wall[i + 1] - wall[i]) * t;
             SR[k] = ri;
+            HEAD[k] = 1 - smoothstep((i + t) * LINE_STEP, 0, 60);
             SD[k] = Math.min(2.4, 0.9 + 0.2 * width);
             SHW[k] = width;
             FX[k] = fx;
@@ -470,13 +486,18 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
       if (s >= reach) continue;
       const L = SL[k];
       const h = grid.at(ix, iz);
-      const inLake = lakeMask && ix % W_STEP === 0 && iz % W_STEP === 0 && lakeMask[(iz / W_STEP) * W + ix / W_STEP];
+      const inLake = lakeMask && lakeMask[Math.round(iz / W_STEP) * W + Math.round(ix / W_STEP)];
       let nh: number;
       if (s < 0) {
         const t = (s + SHW[k]) / SHW[k];
         nh = Math.min(h, L - SD[k] * (1 - t * t));
       } else {
-        nh = Math.min(h, L + (SW[k] - L) * smoothstep(s, 0, 3) + s * WALL_SLOPE);
+        // Valley sides: no two stretches equally steep, steeper further up where they meet the uncut land.
+        const x = ix * grid.cell;
+        const z = iz * grid.cell;
+        const slope = WALL_SLOPE * (0.95 + 0.75 * rock.fbm(x * 0.017, z * 0.017, 3)) * (0.75 + s / 60);
+        const rough = rock.fbm(x * 0.06, z * 0.06, 2) * 2.5 * smoothstep(s, 3, 14);
+        nh = Math.min(h, L + (SW[k] - L) * smoothstep(s, 0, 3) + s * slope + rough + 14 * HEAD[k] * smoothstep(s, 0, 12));
         // Levee: low ground beside the river is raised a touch so water stays in its bed, then eases back
         // down to the land behind.
         if (!inLake && s > 0.6 && s < 26 && nh < L + 0.65) {

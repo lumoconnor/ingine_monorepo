@@ -1,5 +1,7 @@
 import { MinHeap } from '@ingine/engine/procgen/MinHeap';
 import { smoothstep } from '@ingine/engine/procgen/fractal';
+import { Noise2D } from '@ingine/engine/utils/noise';
+import { subSeed } from '@ingine/engine/procgen/random';
 import type { WorldMap } from './WorldGen';
 import { besideWater, shoreline, softenBanks, type Site } from './sites';
 import { LINE_STEP } from './hydrology';
@@ -99,6 +101,11 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
     }
   }
 
+  // Some ground is a little nicer to walk on: without it, roads over open country are ruler-straight.
+  const wander = new Float32Array(N * N);
+  const whim = new Noise2D(subSeed(map.seed, 'roads'));
+  for (let i = 0; i < N * N; i++) wander[i] = 1.25 + 0.9 * whim.fbm((i % N) * cell * 0.02, ((i / N) | 0) * cell * 0.02, 2);
+
   const isRoad = new Uint8Array(N * N);
   /** Surface height of the road through each cell, so later roads join at the right height. */
   const surface = new Float32Array(N * N).fill(NaN);
@@ -166,7 +173,9 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
     [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
   ];
   const margin = Math.round(60 / cell);
-  const route = (from: number, to: number): number[] => {
+  const route = (from: number, to: number, kind: Road['kind']): number[] => {
+    // Carts need gentler climbs than feet: over the limit a route goes round, or back and forth.
+    const [climb, limit] = kind === 'road' ? [420, 0.2] : [130, 0.36];
     gScore.fill(Infinity);
     closed.fill(0);
     came.fill(-1);
@@ -190,10 +199,9 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
         if (closed[n]) continue;
         const d = dl * cell;
         const grade = Math.abs(H[n] - H[c]) / d;
-        // Climbing is what costs: a 10% grade doubles the price of a metre, 25% makes it 7x.
-        let cost = d * (1 + 100 * grade * grade);
-        if (grade > 0.4) cost *= 25;
-        cost += wetCost[n];
+        let cost = d * (1 + climb * grade * grade);
+        if (grade > limit) cost *= 1 + (grade - limit) * 80;
+        cost = cost * wander[n] + wetCost[n];
         if (isRoad[n]) cost *= 0.3;
         const ng = gScore[c] + cost;
         if (ng < gScore[n]) {
@@ -205,13 +213,28 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
     }
     const out: number[] = [];
     for (let c = to; c !== -1; c = came[c]) out.push(c);
-    return out.reverse();
+    out.reverse();
+    // Hairpins whose legs all but touch: go straight up instead, if that's walkable.
+    for (let i = 0; i < out.length; i++) {
+      for (let j = Math.min(out.length - 1, i + 40); j > i + 3; j--) {
+        const d = Math.hypot((out[i] % N) - (out[j] % N), ((out[i] / N) | 0) - ((out[j] / N) | 0));
+        if (d > 3 || Math.abs(H[out[i]] - H[out[j]]) > d * cell * (kind === 'road' ? 0.3 : 0.55)) continue;
+        if (wetCost[out[i]] || wetCost[out[j]]) continue;
+        // The cells in between, so the new stretch is as unbroken as the rest.
+        const [ax, az, bx, bz] = [out[i] % N, (out[i] / N) | 0, out[j] % N, (out[j] / N) | 0];
+        const n = Math.max(Math.abs(bx - ax), Math.abs(bz - az));
+        const between = Array.from({ length: Math.max(0, n - 1) }, (_, q) => Math.round(az + ((bz - az) * (q + 1)) / n) * N + Math.round(ax + ((bx - ax) * (q + 1)) / n));
+        out.splice(i + 1, j - i - 1, ...between);
+        break;
+      }
+    }
+    return out;
   };
 
   const roads: Road[] = [];
   const bridges: Bridge[] = [];
   for (const link of links) {
-    const cells = route(cellOf(link.a.x, link.a.z), cellOf(link.b.x, link.b.z));
+    const cells = route(cellOf(link.a.x, link.a.z), cellOf(link.b.x, link.b.z), link.kind);
     if (cells.length < 2 || cells[0] !== cellOf(link.a.x, link.a.z)) continue;
     // Only lay the stretches that aren't road yet; each new stretch starts and ends on what's there.
     let run: number[] = [];
@@ -259,6 +282,10 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
   let line = cells.map((c) => ({ x: W.minX + (c % N) * W.cell, z: W.minZ + ((c / N) | 0) * W.cell }));
   for (let k = 0; k < 3; k++) line = chaikin(line);
   line = resample(line, LINE_STEP);
+  // Round off the grid's corners (the ends stay put).
+  for (let k = 0; k < 8; k++) {
+    line = line.map((p, i) => (i === 0 || i === line.length - 1 ? p : { x: p.x * 0.5 + (line[i - 1].x + line[i + 1].x) * 0.25, z: p.z * 0.5 + (line[i - 1].z + line[i + 1].z) * 0.25 }));
+  }
 
   const ground = line.map((p) => g.heightAt(p.x, p.z));
   const level = line.map((p, i) => {
@@ -316,8 +343,8 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
     for (let i = 0; i < line.length; i++) y[i] = tmp[i];
   }
   // Where it's still too steep, spread the climb further along: cut into the top, bank up the bottom.
-  const grade = kind === 'road' ? 0.22 : 0.4;
-  for (let pass = 0; pass < 30; pass++) {
+  const grade = kind === 'road' ? 0.2 : 0.38;
+  for (let pass = 0; pass < 160; pass++) {
     const limit = (i: number, from: number) => {
       if (pinned[i]) return;
       const most = grade * Math.hypot(line[i].x - line[from].x, line[i].z - line[from].z);

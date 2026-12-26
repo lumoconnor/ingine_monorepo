@@ -21,11 +21,12 @@ export function terrainMaterial(): THREE.MeshStandardMaterial {
         vec3 gN = normalize(vUpNormal);
         float gDist = length(vViewPosition);
         float gNear = 1.0 - smoothstep(25.0, 110.0, gDist);
-        float steep = smoothstep(0.17, 0.36, 1.0 - gN.y);
         // Broad patches, so fields aren't one flat green, then finer mottling close by.
         vec4 broad = texture2D(uNoise, vGround.xz / 170.0);
         vec4 mid = texture2D(uNoise, vGround.xz / 23.0);
         vec4 fine = texture2D(uNoise, vGround.xz / 3.1);
+        // Rock breaks through in ragged patches rather than along a clean line.
+        float steep = smoothstep(0.18, 0.36, 1.0 - gN.y + (mid.g - 0.5) * 0.14 + (broad.b - 0.5) * 0.08);
         float turf = 0.80 + 0.26 * broad.r + 0.20 * (mid.r - 0.35) + (fine.g - 0.5) * 0.34 * gNear;
         vec3 ground = diffuseColor.rgb * turf;
         ground.r *= 0.95 + 0.16 * broad.g;

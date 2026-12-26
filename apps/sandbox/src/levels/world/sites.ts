@@ -24,6 +24,8 @@ export const SITE_INFO: Record<SiteKind, { label: string; radius: number; color:
   ruin: { label: 'Ruined fortress', radius: 20, color: '#b9a7d6' },
 };
 
+/** Clear ground between the starting village and the nearest trouble, metres. */
+const QUIET = 150;
 /** Coarse search step, metres. */
 const STEP = 8;
 
@@ -105,7 +107,7 @@ export function placeSites(map: WorldMap, waterDist: Int16Array): Site[] {
       score: (x, z, h, rel, w) => (h > 70 ? -Infinity : -rel * 4 - Math.min(w, 260) * 0.08 - Math.hypot(x, z) * (0.012 / k)),
     },
     {
-      kind: 'village', count: 6 + Math.floor(rand() * 5), inner: 800 * k, maxRelief: 7, gapSame: 150, gapOther: 150, gapSpawn: 90,
+      kind: 'village', count: 6 + Math.floor(rand() * 5), inner: 800 * k, maxRelief: 10, gapSame: 140, gapOther: 145, gapSpawn: 90,
       score: (_x, _z, h, rel, w) => (h > 85 ? -Infinity : -rel * 3 - Math.min(w, 200) * 0.06),
     },
     {
@@ -144,12 +146,17 @@ export function placeSites(map: WorldMap, waterDist: Int16Array): Site[] {
       }
     }
     cands.sort((a, b) => b.s - a.s);
+    // You start in the village nearest the middle: bandits and deserters keep off it.
+    const home = rule.kind === 'camp' || rule.kind === 'ruin'
+      ? sites.filter((o) => o.kind === 'village').sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0]
+      : undefined;
     let placed = 0;
     for (const c of cands) {
       if (placed >= rule.count) break;
       if (Math.hypot(c.x - map.spawn.x, c.z - map.spawn.z) < rule.gapSpawn) continue;
       const clash = sites.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < (o.kind === rule.kind ? rule.gapSame : rule.gapOther));
       if (clash) continue;
+      if (home && Math.hypot(home.x - c.x, home.z - c.z) < QUIET) continue;
       sites.push({ id: `${rule.kind}-${placed}`, kind: rule.kind, name: name(rule.kind), x: c.x, z: c.z, y: c.y, radius: r });
       placed++;
     }
@@ -164,7 +171,7 @@ export function placeSites(map: WorldMap, waterDist: Int16Array): Site[] {
 function flatten(map: WorldMap, s: Site, shore: Shoreline): void {
   const g = map.grid;
   const blend = Math.max(12, s.radius * 0.6);
-  const R = s.radius + blend;
+  const R = s.radius + 42;
   const a = g.toGrid(s.x - R, s.z - R);
   const b = g.toGrid(s.x + R, s.z + R);
   for (let iz = Math.max(0, a.iz); iz <= Math.min(g.n - 1, b.iz); iz++) {
@@ -173,8 +180,9 @@ function flatten(map: WorldMap, s: Site, shore: Shoreline): void {
       if (d >= R) continue;
       const k = iz * g.n + ix;
       if (shore.dist[k] === 0) continue;
-      const t = smoothstep(d, s.radius, R);
       const h = g.at(ix, iz);
+      // The bigger the step to the land around, the longer the slope down to it.
+      const t = smoothstep(d, s.radius, s.radius + Math.min(42, Math.max(blend, Math.abs(h - s.y) * 2.2)));
       g.set(ix, iz, besideWater(shore, k, h, s.y + (h - s.y) * t));
     }
   }

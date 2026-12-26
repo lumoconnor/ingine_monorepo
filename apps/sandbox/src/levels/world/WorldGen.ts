@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { appointReeves, planBounties, type Bounty, type Reeve } from './bounties';
 import { Noise2D } from '@ingine/engine/utils/noise';
 import { HeightGrid } from '@ingine/engine/procgen/HeightGrid';
-import { weather } from '@ingine/engine/procgen/erosion';
-import { ridged, smoothstep } from '@ingine/engine/procgen/fractal';
+import { raiseMountains } from '@ingine/engine/procgen/erosion';
+import { smoothstep } from '@ingine/engine/procgen/fractal';
 import { subSeed } from '@ingine/engine/procgen/random';
 import type { TerrainSource } from '@ingine/engine/world/terrain/TerrainStreamer';
 import type { WaterGrid } from '@ingine/engine/world/water/WaterGrid';
@@ -36,9 +36,9 @@ export type Biome = (typeof Biome)[keyof typeof Biome];
 
 export const BIOME_INFO: { name: string; color: number }[] = [
   { name: 'Meadow', color: 0x6f8f4e },
-  { name: 'Dry grass hills', color: 0x9a9a5c },
+  { name: 'Dry grass hills', color: 0x8b8c58 },
   { name: 'Forest floor', color: 0x557d3c },
-  { name: 'Alpine scrub', color: 0x7f8a68 },
+  { name: 'Alpine scrub', color: 0x757a5c },
   { name: 'Rock', color: 0x8a8378 },
   { name: 'Snow', color: 0xeef1f4 },
   { name: 'Water', color: 0x3a7fae },
@@ -58,8 +58,8 @@ export interface WorldSettings {
 }
 
 /** Heights where the look of the land changes, in metres. */
-const SNOW_LINE = 165;
-const ALPINE_LINE = 112;
+const SNOW_LINE = 142;
+const ALPINE_LINE = 100;
 const DRY_HILLS = 46;
 
 const _n = new THREE.Vector3();
@@ -122,7 +122,8 @@ export class WorldMap implements TerrainSource {
     // The grade right beside the channel is a cut bank on steep ground: that stays rock.
     const river = s < 4 ? 1 - smoothstep(s, 0.8, 3.2) : 0;
     const onLake = !!lake && wl === wl && Math.abs(wl - lake.level) < 0.05;
-    return Math.max(river, onLake ? 1 - smoothstep(h - wl, 0.2, 0.75) : 0);
+    // (A river's last stretch lies at the lake's level too, but its water map is coarse: its own distance is smoother.)
+    return Math.max(river, onLake ? (1 - smoothstep(h - wl, 0.2, 0.75)) * smoothstep(s, 11, 14) : 0);
   }
 
   /** Blend weights of each ground look at a vertex: shared by the colours and the biome map. */
@@ -143,7 +144,7 @@ export class WorldMap implements TerrainSource {
       dry: smoothstep(h, DRY_HILLS - 12, DRY_HILLS + 18) * (1 - smoothstep(m, 0.45, 0.7)),
       forest: smoothstep(m, 0.52, 0.66) * (1 - smoothstep(h, ALPINE_LINE - 15, ALPINE_LINE + 5)),
       alpine: smoothstep(h, ALPINE_LINE - 12, ALPINE_LINE + 14),
-      rock: smoothstep(steep, 0.2, 0.34),
+      rock: smoothstep(steep, 0.17, 0.38),
       snow: smoothstep(h, snowLine - 10, snowLine + 6) * (1 - smoothstep(steep, 0.28, 0.42)),
     };
   }
@@ -239,7 +240,8 @@ export class WorldMap implements TerrainSource {
  *
  * - a continental field decides where the highlands are; the world's rim is
  *   always mountainous so the map has a natural border
- * - ridged noise makes mountain ranges with valleys between them
+ * - mountains rise there and running water carves them as they do, which
+ *   makes branching valleys, spurs and crests (engine procgen/erosion.ts)
  * - fbm hills roll across the mid-lands
  * - gentle undulation everywhere else (the grassy fields)
  * - domain warping bends it all so nothing lines up with the axes
@@ -264,32 +266,48 @@ export function generateWorld(settings: WorldSettings): WorldMap {
   const nField = new Noise2D(subSeed(seed, 'fields'));
   const nMoist = new Noise2D(subSeed(seed, 'moisture'));
 
-  map.grid.fill((x, z) => {
+  /** Where the land rises, 0..1, and the low, broad shape everything starts from. */
+  const shape = (x: number, z: number) => {
     const wx = x + nWarp.fbm(x * 0.0016, z * 0.0016, 3) * 140 * k;
     const wz = z + nWarp.fbm(x * 0.0016 + 31.7, z * 0.0016 - 12.3, 3) * 140 * k;
-
     // Where the highlands are scales with the map, so a smaller world still has a few ranges.
     const cont = nCont.fbm((wx * 0.0008) / k, (wz * 0.0008) / k, 3);
-    const rim = smoothstep(Math.max(Math.abs(x), Math.abs(z)) / half, 0.74, 0.96);
+    // The border range: a rounded square whose inner edge wanders in and out, with bays and spurs.
+    const out = Math.pow(Math.pow(Math.abs(x) / half, 5) + Math.pow(Math.abs(z) / half, 5), 0.2);
+    const rim = smoothstep(out + nRidge.fbm(x * 0.0035, z * 0.0035, 3) * 0.17, 0.7, 0.98);
     const centre = 1 - smoothstep(Math.hypot(x, z), 160 * k, 420 * k);
-    const mountainMask = Math.max(smoothstep(cont, 0.02, 0.42), rim) * (1 - centre);
+    const mountains = Math.max(smoothstep(cont, 0.04, 0.42), rim) * (1 - centre);
+    return { wx, wz, cont, mountains };
+  };
 
-    // Broad massifs with sharp crests: uplift under the whole range, ridges on top.
-    const r = ridged(nRidge, wx * 0.0015, wz * 0.0015, 5);
-    const mountains = (r * r * 175 + r * 25 + 22) * mountainMask;
-
+  map.grid.fill((x, z) => {
+    const { wx, wz, cont, mountains } = shape(x, z);
     const hillMask = smoothstep(nHillMask.fbm((wx * 0.0011) / k, (wz * 0.0011) / k, 2), -0.5, 0.3);
-    const hills = (nHill.fbm(wx * 0.0032, wz * 0.0032, 4) * 0.5 + 0.5) * 42 * hillMask * (1 - 0.6 * mountainMask);
+    const hills = (nHill.fbm(wx * 0.0032, wz * 0.0032, 4) * 0.5 + 0.5) * 42 * hillMask * (1 - 0.6 * mountains);
 
     // Fields still roll: long gentle swells plus small bumps underfoot.
     const fields =
       nField.fbm(x * 0.0045, z * 0.0045, 3) * 6 + nField.fbm(x * 0.013, z * 0.013, 3) * 1.8 + nField.fbm(x * 0.06, z * 0.06, 2) * 0.3;
 
-    return 20 + cont * 10 + hills + mountains + fields + rim * 40;
+    return 20 + cont * 10 + hills + fields;
   });
 
-  // Loose rock slides off anything too steep to hold it: rounds the needle peaks and leaves scree below.
-  weather(map.grid, { cell: 8, maxSlope: 1.05, passes: 160 });
+  // Mountains rise out of that and are carved by water as they do.
+  raiseMountains(map.grid, {
+    seed: subSeed(seed, 'erosion'),
+    uplift: (x, z) => {
+      const m = shape(x, z).mountains;
+      // Some stretches rise faster than others: high peaks, low saddles.
+      return m * (0.95 + 1.3 * nRidge.fbm(x * 0.0055 + 9.1, z * 0.0055, 2));
+    },
+    // Harder and softer rock.
+    talus: (x, z) => 0.92 + 0.4 * nRidge.fbm(x * 0.011, z * 0.011 + 40, 2),
+    steepness: 4,
+    concavity: 0.36,
+    bend: (x, z) => [nWarp.fbm(x * 0.022, z * 0.022, 2) * 7, nWarp.fbm(x * 0.022 + 7, z * 0.022 - 5, 2) * 7],
+  });
+  // Broken rock: small knobs and hollows, only where it's steep.
+  roughen(map.grid, nRidge);
 
   // Lakes, rivers and waterfalls (carves the grid). Keep the lake away from the middle, where you start.
   const g = map.grid;
@@ -335,6 +353,21 @@ export function generateWorld(settings: WorldSettings): WorldMap {
   map.spawn.y = g.heightAt(map.spawn.x, map.spawn.z) + 0.05;
   map.genMs = performance.now() - t0;
   return map;
+}
+
+function roughen(g: HeightGrid, noise: Noise2D): void {
+  const before = g.heights.slice();
+  for (let iz = 1; iz < g.n - 1; iz++) {
+    for (let ix = 1; ix < g.n - 1; ix++) {
+      const i = iz * g.n + ix;
+      const slope = Math.hypot(before[i + 1] - before[i - 1], before[i + g.n] - before[i - g.n]) / (2 * g.cell);
+      const w = smoothstep(slope, 0.4, 0.85);
+      if (w === 0) continue;
+      const x = g.minX + ix * g.cell;
+      const z = g.minZ + iz * g.cell;
+      g.heights[i] += w * (noise.fbm(x * 0.045, z * 0.045, 2) * 2.2 + noise.fbm(x * 0.17, z * 0.17, 2) * 0.5);
+    }
+  }
 }
 
 /** Nearest gentle, open meadow to the centre, spiralling outward. */
