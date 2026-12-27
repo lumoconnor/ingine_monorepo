@@ -126,9 +126,9 @@ export class VoiceChat implements System {
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', this.onKey);
     // Browsers start audio suspended until the page is interacted with.
-    const resume = () => void this.ctx.resume();
-    window.addEventListener('pointerdown', resume);
-    window.addEventListener('keydown', resume);
+    // Safari only counts touchend / pointerup / click as a gesture for touch.
+    const resume = () => this.ctx.state !== 'running' && void this.ctx.resume().catch(() => {});
+    for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(type, resume, { capture: true, passive: true });
   }
 
   /** True while your voice is going out. */
