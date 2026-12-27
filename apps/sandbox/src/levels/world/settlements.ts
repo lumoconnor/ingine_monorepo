@@ -71,7 +71,8 @@ export interface Prop {
   color?: number;
 }
 
-export type VillagerRole = 'villager' | 'guard' | 'merchant';
+/** A reeve speaks for the place (see bounties.ts). */
+export type VillagerRole = 'villager' | 'guard' | 'merchant' | 'reeve';
 
 export interface Villager {
   id: string;

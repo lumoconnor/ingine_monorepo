@@ -32,6 +32,8 @@ export interface ActionMap {
   toggleDebug: true;
   /** A level's map screen, if it has one. */
   toggleMap: true;
+  /** A lantern, if the game gives you one. */
+  lantern: true;
   toggleFullscreen: true;
   respawn: true;
 }
@@ -67,6 +69,7 @@ export const defaultBindings: Bindings = {
   quickLoad: ['F9'],
   toggleDebug: ['Backquote', 'F3'],
   toggleMap: ['KeyM'],
+  lantern: ['KeyL'],
   toggleFullscreen: ['KeyF'],
   // R is reload now; respawning (getting unstuck) moved to Backspace.
   respawn: ['Backspace'],

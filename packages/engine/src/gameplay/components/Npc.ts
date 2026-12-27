@@ -21,6 +21,9 @@ export class Npc extends Component implements Speaker {
   /** Name tag, shown only within `tagRange` metres. */
   tag: THREE.Object3D | null = null;
   tagRange = Infinity;
+  /** A tag that shrinks up close and hides during any conversation (the panel says who's talking). */
+  quietTag = false;
+  private tagSize: THREE.Vector3 | null = null;
   private talkingTo: Entity | null = null;
   private bodyYaw: number;
   private headYaw = 0;
@@ -64,7 +67,15 @@ export class Npc extends Component implements Speaker {
     let toPlayer: number | null = null;
     if (player) {
       _p.copy(player.object3d.position).sub(me);
-      if (this.tag) this.tag.visible = this.talking || _p.length() < this.tagRange;
+      if (this.tag) {
+        const d = _p.length();
+        this.tag.visible = this.talking || d < this.tagRange;
+        if (this.quietTag) {
+          this.tagSize ??= this.tag.scale.clone();
+          this.tag.scale.copy(this.tagSize).multiplyScalar(THREE.MathUtils.clamp(d / 5, 0.3, 1));
+          this.tag.visible = d < this.tagRange && !this.game.input.gameplayBlocked;
+        }
+      }
       // Yaw convention matches Object3D.rotation.y: 0 faces +Z.
       if (Math.hypot(_p.x, _p.z) < NOTICE_RANGE) toPlayer = Math.atan2(_p.x, _p.z);
     }

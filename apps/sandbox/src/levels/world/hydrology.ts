@@ -1,6 +1,8 @@
 import { WaterGrid } from '@ingine/engine/world/water/WaterGrid';
+import { Noise2D } from '@ingine/engine/utils/noise';
 import { mulberry32, subSeed } from '@ingine/engine/procgen/random';
 import type { HeightGrid } from '@ingine/engine/procgen/HeightGrid';
+import { smoothstep } from '@ingine/engine/procgen/fractal';
 import { MinHeap } from '@ingine/engine/procgen/MinHeap';
 
 export interface RiverPoint {
@@ -42,6 +44,8 @@ export interface Hydrology {
   lake: Lake | null;
   rivers: River[];
   falls: Waterfall[];
+  /** Per height-grid vertex: metres outside the nearest river channel (negative in it, Infinity far from any). */
+  bank: Float32Array;
 }
 
 /** Water grid spacing, metres (a whole number of height-grid cells). */
@@ -51,6 +55,8 @@ export const LINE_STEP = 2;
 /** Samples (LINE_STEP each) between waterfall steps on steep ground. */
 const FALL_GAP = 12;
 const WALL_SLOPE = 0.85;
+/** Below a waterfall the gorge walls come down from the lip at this grade instead of all at once. */
+const FALL_WALL_GRADE = 1.3;
 
 /**
  * Lakes, rivers and waterfalls, carved into the height grid in place:
@@ -169,7 +175,19 @@ export function generateWater(grid: HeightGrid, seed: number, avoid: { x: number
           break;
         }
         owner[c] = r;
-        if (lake && lake.mask[c]) break;
+        if (lake && lake.mask[c]) {
+          // On past the shallows, so the channel opens into deep water.
+          let x = c % N;
+          let z = (c / N) | 0;
+          const lx = Math.round((lake.x - water.minX) / wcell);
+          const lz = Math.round((lake.z - water.minZ) / wcell);
+          for (let k = 0; k < 9 && lake.mask[z * N + x]; k++) {
+            x += Math.sign(lx - x);
+            z += Math.sign(lz - z);
+            if (lake.mask[z * N + x]) cells.push(z * N + x);
+          }
+          break;
+        }
       }
       routes.push({ cells, joins });
     });
@@ -184,7 +202,7 @@ export function generateWater(grid: HeightGrid, seed: number, avoid: { x: number
     }
     let pts = route.cells.map((c) => ({ x: wx(c % N), z: wz((c / N) | 0), f: flow[c] }));
     for (let k = 0; k < 3; k++) pts = chaikin(pts);
-    pts = resample(pts, LINE_STEP);
+    pts = relax(resample(pts, LINE_STEP), 24);
 
     let travelled = 0;
     const raw = pts.map((p, i) => {
@@ -236,8 +254,8 @@ export function generateWater(grid: HeightGrid, seed: number, avoid: { x: number
   }
 
   // --- 5. Carve ---------------------------------------------------------------
-  carve(grid, water, rivers, lake?.mask ?? null);
-  return { water, lake: lake ? { x: lake.x, z: lake.z, level: lake.level, area: lake.area } : null, rivers, falls };
+  const bank = carve(grid, water, rivers, lake?.mask ?? null, new Noise2D(subSeed(seed, 'gorge')));
+  return { water, bank, lake: lake ? { x: lake.x, z: lake.z, level: lake.level, area: lake.area } : null, rivers, falls };
 }
 
 function nearestLevel(r: River, p: { x: number; z: number }): number {
@@ -359,8 +377,8 @@ function makeLake(grid: HeightGrid, water: WaterGrid, rand: () => number, avoid:
       const fz = jz - b;
       const d = (k: number) => Math.max(0, dist[k]);
       const dd = ((d(i) * (1 - fx) + d(i + 1) * fx) * (1 - fz) + (d(i + N) * (1 - fx) + d(i + N + 1) * fx) * fz) * wcell;
-      const bed = level - Math.min(7, 0.5 + dd * 0.12);
-      if (grid.at(ix, iz) > bed && (mask[i] && mask[i + 1] && mask[i + N] && mask[i + N + 1])) grid.set(ix, iz, bed);
+      const bed = level - Math.min(7, dd * 0.2);
+      if (dd > 0 && grid.at(ix, iz) > bed) grid.set(ix, iz, bed);
     }
   }
   // Surface: the lake plus a margin (the ground hides what's outside the shore).
@@ -379,11 +397,15 @@ function makeLake(grid: HeightGrid, water: WaterGrid, rand: () => number, avoid:
   return { x: water.minX + cx * wcell, z: water.minZ + cz * wcell, level, area: count * wcell * wcell, mask };
 }
 
-/** Press every river into the ground and write its surface and current into the water grid. */
-function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Uint8Array | null): void {
+/**
+ * Press every river into the ground and write its surface and current into
+ * the water grid. Returns the distance of every vertex from its channel.
+ */
+function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Uint8Array | null, rock: Noise2D): Float32Array {
   const G = grid.n;
   const S = new Float32Array(G * G).fill(Infinity); // distance outside the channel edge (negative inside)
-  const SL = new Float32Array(G * G);
+  const SL = new Float32Array(G * G); // water level beside this vertex
+  const SW = new Float32Array(G * G); // level the gorge walls rise from
   const SD = new Float32Array(G * G);
   const SHW = new Float32Array(G * G);
   const FX = new Float32Array(G * G);
@@ -392,12 +414,21 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
   const reach = 72;
 
   const SR = new Int8Array(G * G).fill(-1);
+  /** 1 at a spring, 0 a stroll downstream: the valley opens gradually instead of starting as a pit. */
+  const HEAD = new Float32Array(G * G);
   for (let ri = 0; ri < rivers.length; ri++) {
     const P = rivers[ri].points;
+    // Walls take their height from a level that eases down past each waterfall. Straight off the
+    // stepped water level, a fall would cut a sheer, saw-toothed line up the whole valley side.
+    const wall = new Float32Array(P.length);
     for (let i = 0; i < P.length; i++) {
+      const step = i ? Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z) : 0;
+      wall[i] = i ? Math.max(P[i].level, wall[i - 1] - step * FALL_WALL_GRADE) : P[i].level;
+    }
+    for (let i = 0; i + 1 < P.length; i++) {
       const p = P[i];
-      const hw = p.width / 2;
-      const depth = Math.min(2.4, 0.9 + 0.1 * p.width);
+      const q = P[i + 1];
+      const hw = Math.max(p.width, q.width) / 2;
       // Current: along the river, faster where the water surface falls (not counting waterfalls).
       const a = P[Math.max(0, i - 4)];
       const b = P[Math.min(P.length - 1, i + 4)];
@@ -408,24 +439,37 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
       const fx = ((b.x - a.x) / len) * speed;
       const fz = ((b.z - a.z) / len) * speed;
       const R = hw + reach;
-      const x0 = Math.max(0, Math.floor((p.x - R - grid.minX) / grid.cell));
-      const x1 = Math.min(G - 1, Math.ceil((p.x + R - grid.minX) / grid.cell));
-      const z0 = Math.max(0, Math.floor((p.z - R - grid.minZ) / grid.cell));
-      const z1 = Math.min(G - 1, Math.ceil((p.z + R - grid.minZ) / grid.cell));
+      const x0 = Math.max(0, Math.floor((Math.min(p.x, q.x) - R - grid.minX) / grid.cell));
+      const x1 = Math.min(G - 1, Math.ceil((Math.max(p.x, q.x) + R - grid.minX) / grid.cell));
+      const z0 = Math.max(0, Math.floor((Math.min(p.z, q.z) - R - grid.minZ) / grid.cell));
+      const z1 = Math.min(G - 1, Math.ceil((Math.max(p.z, q.z) + R - grid.minZ) / grid.cell));
+      const dx = q.x - p.x;
+      const dz = q.z - p.z;
+      const l2 = dx * dx + dz * dz || 1;
+      // Between the two points the level blends, unless they stand either side of a waterfall's lip.
+      const lip = p.level - q.level > 0.6;
       for (let iz = z0; iz <= z1; iz++) {
         const z = grid.minZ + iz * grid.cell;
         for (let ix = x0; ix <= x1; ix++) {
           const x = grid.minX + ix * grid.cell;
-          const s = Math.hypot(x - p.x, z - p.z) - hw;
+          const u = ((x - p.x) * dx + (z - p.z) * dz) / l2;
+          const t = u < 0 ? 0 : u > 1 ? 1 : u;
+          const ox = x - p.x - dx * t;
+          const oz = z - p.z - dz * t;
+          const width = (p.width + (q.width - p.width) * t) / 2;
+          const s = Math.sqrt(ox * ox + oz * oz) - width;
           const k = iz * G + ix;
+          const level = lip ? (t < 0.5 ? p.level : q.level) : p.level + (q.level - p.level) * t;
           // Nearest channel wins; where two channels overlap (a tributary joining), the lower water does.
           const both = s < 0 && S[k] < 0 && SR[k] !== ri;
-          if (both ? p.level < SL[k] : s < S[k]) {
+          if (both ? level < SL[k] : s < S[k]) {
             S[k] = s;
-            SL[k] = p.level;
+            SL[k] = level;
+            SW[k] = wall[i] + (wall[i + 1] - wall[i]) * t;
             SR[k] = ri;
-            SD[k] = depth;
-            SHW[k] = hw;
+            HEAD[k] = 1 - smoothstep((i + t) * LINE_STEP, 0, 60);
+            SD[k] = Math.min(2.4, 0.9 + 0.2 * width);
+            SHW[k] = width;
             FX[k] = fx;
             FZ[k] = fz;
           }
@@ -442,15 +486,24 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
       if (s >= reach) continue;
       const L = SL[k];
       const h = grid.at(ix, iz);
-      const inLake = lakeMask && ix % W_STEP === 0 && iz % W_STEP === 0 && lakeMask[(iz / W_STEP) * W + ix / W_STEP];
+      const inLake = lakeMask && lakeMask[Math.round(iz / W_STEP) * W + Math.round(ix / W_STEP)];
       let nh: number;
       if (s < 0) {
         const t = (s + SHW[k]) / SHW[k];
         nh = Math.min(h, L - SD[k] * (1 - t * t));
       } else {
-        nh = Math.min(h, L + s * WALL_SLOPE);
-        // Levee: low ground beside the river is raised a touch so water stays in its bed.
-        if (!inLake && s > 0.6 && s < 9 && nh < L + 0.45) nh = L + 0.45 + s * 0.04;
+        // Valley sides: no two stretches equally steep, steeper further up where they meet the uncut land.
+        const x = ix * grid.cell;
+        const z = iz * grid.cell;
+        const slope = WALL_SLOPE * (0.95 + 0.75 * rock.fbm(x * 0.017, z * 0.017, 3)) * (0.75 + s / 60);
+        const rough = rock.fbm(x * 0.06, z * 0.06, 2) * 2.5 * smoothstep(s, 3, 14);
+        nh = Math.min(h, L + (SW[k] - L) * smoothstep(s, 0, 3) + s * slope + rough + 14 * HEAD[k] * smoothstep(s, 0, 12));
+        // Levee: low ground beside the river is raised a touch so water stays in its bed, then eases back
+        // down to the land behind.
+        if (!inLake && s > 0.6 && s < 26 && nh < L + 0.65) {
+          const top = L + 0.45 + Math.min(s, 5) * 0.04;
+          nh = Math.max(nh, top + (Math.min(nh, top) - top) * smoothstep(s, 8, 26));
+        }
       }
       grid.set(ix, iz, nh);
 
@@ -467,6 +520,7 @@ function carve(grid: HeightGrid, water: WaterGrid, rivers: River[], lakeMask: Ui
       }
     }
   }
+  return S;
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +538,19 @@ function chaikin(p: P[]): P[] {
   }
   out.push(p[p.length - 1]);
   return out;
+}
+
+/** Round off the grid's corners: each pass moves every point halfway to the middle of its neighbours. */
+function relax(p: P[], passes: number): P[] {
+  for (let k = 0; k < passes; k++) {
+    p = p.map((q, i) => {
+      if (i === 0 || i === p.length - 1) return q;
+      const a = p[i - 1];
+      const b = p[i + 1];
+      return { x: q.x * 0.5 + (a.x + b.x) * 0.25, z: q.z * 0.5 + (a.z + b.z) * 0.25, f: q.f };
+    });
+  }
+  return p;
 }
 
 function resample(p: P[], step: number): P[] {

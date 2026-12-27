@@ -70,6 +70,12 @@
     "category": "quest",
     "model": "iron_key"
   },
+  "parcel": {
+    "name": "Parcel",
+    "description": "Wrapped in cloth and tied twice round with string. It isn't yours, and it isn't light.",
+    "category": "quest",
+    "model": "parcel"
+  },
   "old_map": {
     "name": "Faded map",
     "description": "A hand-drawn map, folded many times.",

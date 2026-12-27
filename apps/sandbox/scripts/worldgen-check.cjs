@@ -355,7 +355,7 @@ const { chromium } = require('playwright');
     // Trunks are solid near you: walk straight at a lone tree. You slide round the bark, never through it.
     const forest = comp(game.world.find('forest'), 'Forest');
     const near = (t, r) => trees.some((u) => u !== t && Math.abs(u.x - t.x) < r && Math.abs(u.z - t.z) < r);
-    const lone = trees.find((t) => t.kind !== 2 && Math.hypot(t.x - sp.x, t.z - sp.z) > 30 && !near(t, 6) &&
+    const lone = trees.find((t) => (t.kind === 0 || t.kind === 1) && Math.hypot(t.x - sp.x, t.z - sp.z) > 30 && !near(t, 6) &&
       Math.abs(map.heightAt(t.x + 4, t.z) - t.y) < 0.6 && !map.water.sample(t.x + 4, t.y + 0.3, t.z, 0));
     const trunkR = (lone.kind === 0 ? 0.24 : 0.32) * lone.scale;
     C.placeAt(new V(lone.x + 4, map.heightAt(lone.x + 4, lone.z) + 0.05, lone.z), Math.PI / 2, 0);

@@ -5,7 +5,9 @@ import { addDoor } from '@ingine/engine/world/machinery';
 import { addNpc } from '@ingine/engine/world/npcs';
 import { addChest } from '@ingine/engine/world/containers';
 import { addItemPickup } from '@ingine/engine/inventory/pickups';
+import { guessSurface } from '@ingine/engine/render/surfaces';
 import { mulberry32 } from '@ingine/engine/procgen/random';
+import { addBedSpot } from './beds';
 import { rollLoot } from './loot';
 import type { WorldMap } from './WorldGen';
 import { STONE, STONE_DARK, type Building } from './settlements';
@@ -17,6 +19,7 @@ const DOORS: Partial<Record<Building['kind'], { width: number; height: number }>
   inn: { width: 1.4, height: 2.3 },
   barn: { width: 2.8, height: 3 },
 };
+const HAIR = [0x2b2018, 0x4a3020, 0x6b4526, 0x8f6a3a, 0xb08a52, 0x8a8a86, 0x7a3a1e];
 const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
 
 /**
@@ -44,6 +47,7 @@ export function buildSettlements(game: Game, map: WorldMap): void {
         chimney: b.chimney,
         crenels: b.crenels,
         windows: b.kind !== 'barn',
+        timber: !['keep', 'chapel', 'smithy', 'barn'].includes(b.kind) && guessSurface(pal.wall) === 'plaster',
       });
       if (b.enterable && doorway) doors.push({ id: b.id, doorway, color: pal.trim });
       if (b.kind === 'chapel') {
@@ -71,6 +75,8 @@ export function buildSettlements(game: Game, map: WorldMap): void {
       const ix = h.w / 2 - 0.35;
       const iz = h.d / 2 - 0.35;
       const at = (lx: number, lz: number): [number, number] => [h.x + lx * Math.cos(h.yaw) + lz * Math.sin(h.yaw), h.z - lx * Math.sin(h.yaw) + lz * Math.cos(h.yaw)];
+      const [bx, bz] = at(-ix + 0.5, -iz + 1.0);
+      addBedSpot(game, { id: h.id, position: [bx, h.floorY, bz], yaw: h.yaw });
       if (rand() < 0.35) {
         const [x, z] = at(-ix + 0.6, -iz + 2.5);
         addChest(game, { id: `${h.id}:chest`, position: [x, h.floorY, z], facingDeg: (h.yaw * 180) / Math.PI, contents: rollLoot('house', rand) });
@@ -115,7 +121,14 @@ export function buildSettlements(game: Game, map: WorldMap): void {
         color: v.color,
         skin: v.skin,
         hat: v.hat,
+        figure: {
+          hair: HAIR[hashId(v.id + ':hair') % HAIR.length],
+          gown: v.role !== 'guard' && hashId(v.id + ':gown') % 5 < 2,
+          apron: v.role === 'merchant' || (v.role === 'villager' && hashId(v.id + ':apron') % 4 === 0),
+          spear: v.role === 'guard',
+        },
         tagRange: 9,
+        quietTag: true,
         vars: { ...vars, name: v.name },
         wander: v.path.length > 1
           ? { path: v.path, stops: v.stops, groundAt: ground, seed: hashId(v.id), startAt: (hashId(v.id) % 1000) / 1000, speed: 1.0 + (hashId(v.id) % 5) * 0.06 }

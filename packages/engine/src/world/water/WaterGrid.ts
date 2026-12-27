@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Component } from '../../entities/Component';
 import { WaterVolume, type WaterField, type WaterSample } from '../../gameplay/components/WaterVolume';
 import type { HeightGrid } from '../../procgen/HeightGrid';
+import { Ambience } from '../../render/ambience';
+import { noiseTexture } from '../../render/noiseTexture';
 
 /**
  * Rivers and lakes as a grid: a water surface height per vertex (NaN = no
@@ -86,7 +88,119 @@ export interface WaterBodyOptions {
   shallowColor?: number;
   deepColor?: number;
   foamColor?: number;
+  /** Plain tinted water, without ripples, reflections or foam. */
+  flat?: boolean;
 }
+
+function flatMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.78,
+    roughness: 0.15,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+}
+
+/**
+ * Moving water: ripples that travel with the current, the sky mirrored at a
+ * shallow angle, clear at the edge and dark in the middle, with a lapping
+ * line of foam along the shore and white water on falls. The depth comes from
+ * a texture as fine as the ground, so the shoreline is smooth even though the
+ * surface mesh is coarse.
+ */
+function flowingMaterial(w: WaterGrid, ground: HeightGrid): THREE.MeshStandardMaterial {
+  const n = ground.n;
+  const data = new Uint8Array(n * n);
+  for (let iz = 0; iz < n; iz++) {
+    for (let ix = 0; ix < n; ix++) {
+      const level = w.levelAt(ground.minX + ix * ground.cell, ground.minZ + iz * ground.cell);
+      // 0..1 is half a metre above water to 3.5 m deep.
+      const depth = level === level ? level - ground.at(ix, iz) : 0;
+      data[iz * n + ix] = Math.max(0, Math.min(255, Math.round(((depth + 0.5) / 4) * 255)));
+    }
+  }
+  const depth = new THREE.DataTexture(data, n, n, THREE.RedFormat);
+  depth.magFilter = depth.minFilter = THREE.LinearFilter;
+  depth.unpackAlignment = 1;
+  depth.needsUpdate = true;
+
+  const m = flatMaterial();
+  m.roughness = 0.12;
+  m.metalness = 0;
+  m.addEventListener('dispose', () => depth.dispose());
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, {
+      uTime: Ambience.time,
+      uZenith: Ambience.zenith,
+      uHorizon: Ambience.horizon,
+      uNoise: { value: noiseTexture() },
+      uDepth: { value: depth },
+      uGround: { value: new THREE.Vector3(ground.minX, ground.minZ, ground.size) },
+    });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aFlow;\nvarying vec2 vFlow;\nvarying vec3 vWater;\nvarying float vFall;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFlow = aFlow;\nvWater = position;\nvFall = 1.0 - normal.y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vFlow;
+        varying vec3 vWater;
+        varying float vFall;
+        uniform float uTime;
+        uniform vec3 uZenith, uHorizon, uGround;
+        uniform sampler2D uNoise, uDepth;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        float deep = texture2D(uDepth, (vWater.xz - uGround.xy) / uGround.z).r * 4.0 - 0.5;
+        // Two copies of the ripples slide along the current and fade into each other before they stretch.
+        vec2 drift = vFlow * 0.55 + vec2(0.05, 0.03);
+        float pa = fract(uTime * 0.25);
+        float pb = fract(uTime * 0.25 + 0.5);
+        vec2 at = vWater.xz;
+        vec4 ra = texture2D(uNoise, (at - drift * pa * 4.0) / 7.0);
+        vec4 rb = texture2D(uNoise, (at - drift * pb * 4.0) / 7.0 + 0.37);
+        vec4 ripple = mix(ra, rb, abs(pa * 2.0 - 1.0));
+        vec4 small = texture2D(uNoise, at / 2.3 - uTime * vec2(0.021, 0.013));
+        float fall = smoothstep(0.12, 0.5, vFall);
+        float streak = texture2D(uNoise, vec2((at.x + at.y) * 0.32, vWater.y * 0.05 + uTime * 0.55)).r;
+        // Foam: lapping at the edge, torn by the ripples, and all over the falls.
+        float lap = 0.16 + 0.07 * sin(uTime * 0.9 + ripple.r * 7.0);
+        float foam = smoothstep(lap, lap - 0.12, deep) * smoothstep(0.3, 0.62, small.r + ripple.r * 0.4) * 0.7;
+        foam = max(foam, smoothstep(1.6, 3.6, length(vFlow)) * smoothstep(0.5, 0.72, ripple.r * 0.6 + small.r * 0.4) * 0.6);
+        foam = max(foam, fall * (0.35 + 0.65 * smoothstep(0.3, 0.65, streak)));
+        diffuseColor.rgb = mix(diffuseColor.rgb * 0.62, vec3(0.86, 0.93, 0.95), foam);
+        diffuseColor.a = mix(smoothstep(0.0, 0.25, deep) * mix(0.42, 0.93, smoothstep(0.1, 2.2, deep)), 1.0, max(foam * 0.9, fall * 0.85));`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+        float calm = exp(-length(vViewPosition) * 0.012);
+        vec2 tilt = ((ripple.ba - 0.5) * 0.5 + (small.ba - 0.5) * 0.35) * (0.25 + 0.75 * calm);
+        normal = normalize(normal + (viewMatrix * vec4(-tilt.x, 0.0, -tilt.y, 0.0)).xyz);`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        /* glsl */ `
+        // The sky in it: hardly any looking straight down, most of it across the water.
+        vec3 eye = normalize(vViewPosition);
+        float fres = 0.02 + 0.7 * pow(1.0 - clamp(dot(normal, eye), 0.0, 1.0), 5.0);
+        vec3 up = normalize((vec4(reflect(-eye, normal), 0.0) * viewMatrix).xyz);
+        vec3 sky = mix(uHorizon, uZenith, pow(clamp(up.y, 0.0, 1.0), 0.55));
+        fres *= (1.0 - foam) * smoothstep(0.0, 0.2, deep) * float(gl_FrontFacing);
+        outgoingLight = mix(outgoingLight, sky, fres);
+        diffuseColor.a = max(diffuseColor.a, fres);
+        #include <opaque_fragment>`,
+      );
+  };
+  return m;
+}
+
 
 const _c = new THREE.Color();
 
@@ -101,15 +215,7 @@ export class WaterBody extends Component {
 
   constructor(private opts: WaterBodyOptions) {
     super();
-    this.material = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.78,
-      roughness: 0.15,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
+    this.material = opts.flat ? flatMaterial() : flowingMaterial(opts.water, opts.ground);
   }
 
   onAttach(): void {
@@ -148,6 +254,7 @@ export class WaterBody extends Component {
     const foam = new THREE.Color(this.opts.foamColor ?? 0xe8f2f6);
     const pos: number[] = [];
     const col: number[] = [];
+    const flow: number[] = [];
     const idx: number[] = [];
     const vmap = new Map<number, number>();
     const vert = (ix: number, iz: number): number => {
@@ -173,6 +280,7 @@ export class WaterBody extends Component {
       const i = pos.length / 3;
       pos.push(x, y, z);
       col.push(_c.r, _c.g, _c.b);
+      flow.push(w.flowX[key], w.flowZ[key]);
       vmap.set(key, i);
       return i;
     };
@@ -200,6 +308,7 @@ export class WaterBody extends Component {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     geo.computeBoundingSphere();

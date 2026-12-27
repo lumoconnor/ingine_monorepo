@@ -27,7 +27,7 @@ export function buildOutposts(game: Game, map: WorldMap): void {
     const b = new StaticBatch();
     for (const t of o.tents) {
       const y = ground(t.x, t.z);
-      b.gable(t.w, t.d, t.h, t.x, y - 0.05, t.z, t.color, { yaw: t.yaw });
+      b.gable(t.w, t.d, t.h, t.x, y - 0.05, t.z, t.color, { yaw: t.yaw, surface: 'cloth' });
       // A pole at the mouth.
       b.box(0.08, t.h + 0.3, 0.08, t.x + Math.sin(t.yaw) * (t.d / 2 + 0.05), y + (t.h + 0.3) / 2 - 0.05, t.z + Math.cos(t.yaw) * (t.d / 2 + 0.05), WOOD, { collide: false });
     }
@@ -74,7 +74,7 @@ export function buildOutposts(game: Game, map: WorldMap): void {
     }
     b.build(game, `outpost:${o.site}`);
     if (ladder) addLadder(game, { ...ladder, color: WOOD });
-    if (o.fire) addFirePit(game, { name: `fire:${o.site}`, position: [o.fire.x, o.fire.y, o.fire.z] });
+    if (o.fire) addFirePit(game, { name: `fire:${o.site}`, position: [o.fire.x, o.fire.y, o.fire.z], light: false });
     if (o.chest) addChest(game, { id: o.chest.id, position: [o.chest.x, o.chest.y, o.chest.z], facingDeg: deg(o.chest.facing), contents: o.chest.contents });
     for (const g of o.guards) {
       addEnemy(game, { id: g.id, archetype: g.archetype, position: [g.x, g.y + 0.05, g.z], facingDeg: deg(g.facing) });

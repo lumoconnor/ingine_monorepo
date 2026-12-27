@@ -4,14 +4,29 @@
   "start": "hello",
   "nodes": {
     "hello": {
-      "text": "Fresh from the fields! Best prices in {npc.place}, I swear it.",
+      "text": "Best prices in {npc.place}, I swear it. Buying or selling?",
       "choices": [
-        { "text": "What are you selling?", "next": "goods" },
-        { "text": "Maybe later.", "next": null }
+        {
+          "text": "Let me see what you have.",
+          "do": [
+            {
+              "do": "openShop"
+            }
+          ],
+          "next": null
+        },
+        {
+          "text": "How's trade?",
+          "next": "trade"
+        },
+        {
+          "text": "Maybe later.",
+          "next": null
+        }
       ]
     },
-    "goods": {
-      "text": "Turnips, mostly. And some very honest cabbages. I'll be open for proper trade any day now, once the carts come in.",
+    "trade": {
+      "text": "Slow, with the roads as they are. Half my stock goes to the lot at {npc.camp} before it ever gets here. I'll buy what you find out there, mind. No questions.",
       "next": "hello"
     }
   }

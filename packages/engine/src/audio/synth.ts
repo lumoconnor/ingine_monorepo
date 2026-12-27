@@ -29,7 +29,7 @@ export interface ToneOpts {
 const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 
 /** One second of white noise per context, reused by every noise burst. */
-function whiteNoise(ctx: BaseAudioContext): AudioBuffer {
+export function whiteNoise(ctx: BaseAudioContext): AudioBuffer {
   let b = noiseCache.get(ctx);
   if (!b) {
     b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);

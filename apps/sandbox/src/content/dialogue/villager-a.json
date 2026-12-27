@@ -1,14 +1,36 @@
 {
   "id": "villager-a",
   "speaker": "{npc.name}",
-  "start": "hello",
+  "start": [
+    {
+      "if": [
+        {
+          "if": "flag",
+          "flag": "world.valley-free"
+        }
+      ],
+      "node": "hero"
+    },
+    {
+      "node": "hello"
+    }
+  ],
   "nodes": {
     "hello": {
       "text": "Morning. Welcome to {npc.place}. Not many strangers come up this road.",
       "choices": [
-        { "text": "What is this place?", "next": "place" },
-        { "text": "Any trouble around here?", "next": "trouble" },
-        { "text": "Take care.", "next": null }
+        {
+          "text": "What is this place?",
+          "next": "place"
+        },
+        {
+          "text": "Any trouble around here?",
+          "next": "trouble"
+        },
+        {
+          "text": "Take care.",
+          "next": null
+        }
       ]
     },
     "place": {
@@ -17,6 +39,10 @@
     },
     "trouble": {
       "text": "Bandits, mostly. They say a gang has made camp at {npc.camp}, off to the {npc.campDir}. I would keep clear, if I were you.",
+      "next": "hello"
+    },
+    "hero": {
+      "text": "It's you! We walked to the next village yesterday. Just walked, down the road, in the open. I'd forgotten you could.",
       "next": "hello"
     }
   }

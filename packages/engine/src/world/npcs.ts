@@ -7,6 +7,7 @@ import { makeLabel } from '../render/labels';
 import { Interactable } from '../gameplay/interaction/Interactable';
 import { Npc } from '../gameplay/components/Npc';
 import { Wander, type WanderOptions } from '../gameplay/components/Wander';
+import { buildFigure, WalkCycle, type FigureLook } from './figure';
 import type { DialogueSystem } from '../dialogue/DialogueSystem';
 
 type Vec3 = [number, number, number];
@@ -28,9 +29,13 @@ export interface NpcOptions {
   vars?: Record<string, string>;
   /** Show the name tag only within this range (crowds). Default: always. */
   tagRange?: number;
+  /** The name tag shrinks up close and hides during conversations. */
+  quietTag?: boolean;
   /** Skin tone and a hat or helmet, for telling generic villagers apart. */
   skin?: number;
   hat?: { color: number; kind: 'cap' | 'helm' | 'hood' };
+  /** Arms and legs that walk, instead of the capsule stand-in. */
+  figure?: Omit<FigureLook, 'color' | 'skin' | 'hat'>;
 }
 
 const skinDefault = new THREE.MeshStandardMaterial({ color: 0xe0b48f, roughness: 0.8 });
@@ -43,14 +48,9 @@ const mat = (cache: Map<number, THREE.MeshStandardMaterial>, color: number, roug
 };
 const dark = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.6 });
 
-/** A placeholder character: capsule body, head with a nose (so you can see where it looks), name tag. */
-export function addNpc(game: Game, o: NpcOptions): Entity {
-  const root = new THREE.Group();
-  root.position.set(...o.position);
-  const skin = o.skin === undefined ? skinDefault : mat(skins, o.skin, 0.8);
-
+/** The capsule stand-in. */
+function buildCapsule(o: NpcOptions, skin: THREE.Material): { body: THREE.Group; head: THREE.Group } {
   const body = new THREE.Group();
-  root.add(body);
   const torso = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.3, 0.75, 4, 12),
     mat(cloth, o.color, 0.75),
@@ -86,6 +86,18 @@ export function addNpc(game: Game, o: NpcOptions): Entity {
     hat.castShadow = true;
     head.add(hat);
   }
+  return { body, head };
+}
+
+/** A character you can talk to, with a name tag: a capsule with a face, or a plain walking figure (`figure`). */
+export function addNpc(game: Game, o: NpcOptions): Entity {
+  const root = new THREE.Group();
+  root.position.set(...o.position);
+  const skin = o.skin === undefined ? skinDefault : mat(skins, o.skin, 0.8);
+
+  const fig = o.figure && buildFigure({ ...o.figure, color: o.color, skin: o.skin ?? 0xe0b48f, hat: o.hat });
+  const { body, head } = fig ?? buildCapsule(o, skin);
+  root.add(body);
 
   const tag = makeLabel(o.name, { scale: 0.7, color: '#ffe7a8' });
   tag.position.y = 2.15;
@@ -101,12 +113,14 @@ export function addNpc(game: Game, o: NpcOptions): Entity {
   );
   const npc = e.add(new Npc(o.id, o.name, o.dialogue, body, head, THREE.MathUtils.degToRad(o.facingDeg)));
   if (o.vars) npc.vars = o.vars;
+  npc.quietTag = o.quietTag ?? false;
   if (o.tagRange !== undefined) {
     npc.tag = tag;
     npc.tagRange = o.tagRange;
     tag.visible = false;
   }
   if (o.wander) e.add(new Wander(o.wander));
+  if (fig) e.add(new WalkCycle(fig.limbs, { armsFull: o.figure!.spear }));
   e.add(
     new Interactable({
       prompt: `Talk to ${o.name}`,

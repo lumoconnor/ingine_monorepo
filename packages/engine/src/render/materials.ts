@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { guessSurface, surfaceMaterial } from './surfaces';
 
 /**
  * Prototype ("grey-box") materials: a 1m grid texture so distances, heights
@@ -41,8 +42,23 @@ export function getGridTexture(): THREE.Texture {
 
 const cache = new Map<number, THREE.MeshStandardMaterial>();
 
-/** Grid material tinted with a colour. UVs are expected in metres. */
+/**
+ * 'grid': greybox pieces wear the prototype grid (the default, for tuning).
+ * 'natural': they wear generated timber, stone, plaster and thatch instead.
+ * A level picks one before it builds anything.
+ */
+export type SurfaceStyle = 'grid' | 'natural';
+let style: SurfaceStyle = 'grid';
+export function setSurfaceStyle(s: SurfaceStyle): void {
+  style = s;
+}
+export function surfaceStyle(): SurfaceStyle {
+  return style;
+}
+
+/** Grid material tinted with a colour (or, in the 'natural' style, the surface that colour stands for). UVs are expected in metres. */
 export function gridMaterial(color: number): THREE.MeshStandardMaterial {
+  if (style === 'natural') return surfaceMaterial(guessSurface(color), color);
   let m = cache.get(color);
   if (!m) {
     m = new THREE.MeshStandardMaterial({ color, map: getGridTexture(), roughness: 0.85, metalness: 0 });

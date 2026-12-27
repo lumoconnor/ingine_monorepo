@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { StaticBatch } from './StaticBatch';
 import type { Doorway } from './machinery';
+import type { Surface } from '../render/surfaces';
 
 /**
  * Grey-box architecture built into a StaticBatch: houses you can walk into,
@@ -47,10 +48,14 @@ export interface HouseSpec {
   /** Battlements around a flat roof. */
   crenels?: boolean;
   windows?: boolean;
+  /** Half-timbered: a frame of beams over the walls. */
+  timber?: boolean;
 }
 
 const T = 0.25;
-const PANE = 0x2a313b;
+const PANE = 0x14181d;
+/** Panes with someone home: warm at night (see the 'window' surface). */
+const LIT_PANE = 0x4a4038;
 const WOOD = 0x6b4f33;
 const CLOTH = 0x9b8c6c;
 
@@ -71,9 +76,9 @@ function frame(x: number, z: number, yaw: number) {
  */
 export function buildHouse(b: StaticBatch, s: HouseSpec): Doorway | null {
   const f = frame(s.x, s.z, s.yaw);
-  const box = (w: number, h: number, d: number, lx: number, y: number, lz: number, color: number, collide = true) => {
+  const box = (w: number, h: number, d: number, lx: number, y: number, lz: number, color: number, collide = true, surface?: Surface) => {
     const [x, z] = f.at(lx, lz);
-    b.box(w, h, d, x, y, z, color, { yaw: s.yaw, collide });
+    b.box(w, h, d, x, y, z, color, { yaw: s.yaw, collide, surface });
   };
   const { w, d, floorY: y0, wallH: H, colors: col } = s;
   const hw = w / 2;
@@ -126,7 +131,7 @@ export function buildHouse(b: StaticBatch, s: HouseSpec): Doorway | null {
     box(w - 2 * T, 0.12, d - 2 * T, 0, y0 + ch - 0.06, 0, col.trim);
     const ix = hw - T - 0.1;
     const iz = hd - T - 0.1;
-    box(1.0, 0.5, 2.0, -ix + 0.5, y0 + 0.25, -iz + 1.0, CLOTH); // bed
+    box(1.0, 0.5, 2.0, -ix + 0.5, y0 + 0.25, -iz + 1.0, CLOTH, true, 'cloth'); // bed
     box(1.2, 0.08, 0.8, ix - 0.9, y0 + 0.74, -iz + 1.6, WOOD); // table top
     box(0.9, 0.7, 0.5, ix - 0.9, y0 + 0.35, -iz + 1.6, WOOD, false); // table legs (as a block)
     box(0.5, 0.9, 0.5, ix - 0.3, y0 + 0.45, -iz + 0.3, WOOD); // chest of drawers
@@ -153,11 +158,32 @@ export function buildHouse(b: StaticBatch, s: HouseSpec): Doorway | null {
   // Corner posts.
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.22, H, 0.22, sx * (hw - 0.06), y0 + H / 2, sz * (hd - 0.06), col.trim, false);
 
+  // Timber framing over plaster: rails at the sill, eaves and between floors, and studs along the walls.
+  if (s.timber) {
+    const rails = [0.12, H - 0.1, ...(H > 4.5 ? [H * 0.52] : [])];
+    const studs = Math.max(1, Math.round(d / 2.4) - 1);
+    for (const y of rails) {
+      for (const sx of [-1, 1]) box(0.08, 0.18, d - 0.2, sx * (hw + 0.01), y0 + y, 0, col.trim, false);
+      box(w - 0.2, 0.18, 0.08, 0, y0 + y, -hd - 0.01, col.trim, false);
+      if (y > 1) box(w - 0.2, 0.18, 0.08, 0, y0 + y, hd + 0.01, col.trim, false);
+    }
+    for (let i = 1; i <= studs; i++) {
+      const lz = -hd + (i / (studs + 1)) * d;
+      const windowed = Math.max(1, Math.floor(d / 4));
+      const clash = s.windows && Array.from({ length: windowed }, (_, k) => -hd + ((k + 0.5) * d) / windowed).some((q) => Math.abs(q - lz) < 0.6);
+      if (!clash) for (const sx of [-1, 1]) box(0.08, H, 0.16, sx * (hw + 0.01), y0 + H / 2, lz, col.trim, false);
+    }
+    const backs = Math.max(1, Math.round(w / 2.4) - 1);
+    for (let i = 1; i <= backs; i++) box(0.16, H, 0.08, -hw + (i / (backs + 1)) * w, y0 + H / 2, -hd - 0.01, col.trim, false);
+  }
+
   if (s.windows) {
     const rows = H > 4.5 ? [1.5, Math.min(H - 1.2, 4.4)] : [1.5];
     const pane = (lx: number, lz: number, along: 'x' | 'z', y: number) => {
       const out = along === 'x' ? [0.8, 0.9, 0.06] : [0.06, 0.9, 0.8];
-      box(out[0], out[1], out[2], lx, y, lz, PANE, false);
+      // Two homes in three have a lamp in the window after dark.
+      const lit = Math.abs(Math.sin(s.x * 12.9898 + s.z * 78.233 + lx * 3.7 + y * 9.1 + lz * 5.3) * 43758.5453) % 1 < 0.66;
+      box(out[0], out[1], out[2], lx, y, lz, lit ? LIT_PANE : PANE, false, 'window');
       box(along === 'x' ? 1.0 : 0.12, 0.1, along === 'x' ? 0.12 : 1.0, lx, y - 0.5, lz, col.trim, false);
     };
     for (const y of rows) {
@@ -249,7 +275,7 @@ export function buildTower(b: StaticBatch, s: TowerSpec): void {
   for (let k = 0; k < 4; k++) {
     const a = (k * Math.PI) / 2;
     const [x, z] = f.at(Math.sin(a) * (s.size / 2 + 0.02), Math.cos(a) * (s.size / 2 + 0.02));
-    for (const y of [s.height * 0.45, s.height * 0.75]) b.box(0.2, 0.9, 0.06, x, s.groundY + y, z, PANE, { yaw: yaw + a, collide: false });
+    for (const y of [s.height * 0.45, s.height * 0.75]) b.box(0.2, 0.9, 0.06, x, s.groundY + y, z, PANE, { yaw: yaw + a, collide: false, surface: 'dark' });
   }
 }
 
@@ -331,16 +357,16 @@ export function buildStall(b: StaticBatch, x: number, z: number, yaw: number, gr
   put(2.6, 0.95, 0.7, 0, groundY + 0.47, 0.6, WOOD);
   for (const sx of [-1.3, 1.3]) for (const sz of [-0.9, 0.95]) put(0.1, 2.4, 0.1, sx, groundY + 1.2, sz, WOOD, false);
   const [px, pz] = f.at(0, 0);
-  b.gable(2.0, 3.0, 0.5, px, groundY + 2.4, pz, cloth, { yaw: yaw + Math.PI / 2, collide: false });
+  b.gable(2.0, 3.0, 0.5, px, groundY + 2.4, pz, cloth, { yaw: yaw + Math.PI / 2, collide: false, surface: 'stripe' });
   // A few crates of goods.
-  put(0.5, 0.4, 0.4, -0.7, groundY + 1.15, 0.6, 0xb98a4b, false);
+  put(0.5, 0.4, 0.4, -0.7, groundY + 1.15, 0.6, 0xa87a42, false);
   put(0.4, 0.3, 0.4, 0.5, groundY + 1.1, 0.55, 0x8fae5a, false);
 }
 
 /** A stone well with a little roof. */
 export function buildWell(b: StaticBatch, x: number, z: number, groundY: number, stone: number, roof: number): void {
   b.cylinder(1.1, 0.9, x, groundY - 0.2, z, stone, { segments: 12 });
-  b.cylinder(0.85, 0.02, x, groundY + 0.6, z, PANE, { collide: false, segments: 12 });
+  b.cylinder(0.85, 0.02, x, groundY + 0.6, z, PANE, { collide: false, segments: 12, surface: 'dark' });
   for (const s of [-1, 1]) b.box(0.14, 2.2, 0.14, x + s * 0.95, groundY + 1.1, z, WOOD, { collide: false });
   b.box(2.1, 0.1, 0.1, x, groundY + 1.7, z, WOOD, { collide: false });
   b.gable(1.4, 2.4, 0.6, x, groundY + 2.2, z, roof, { yaw: Math.PI / 2, collide: false });

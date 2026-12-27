@@ -51,7 +51,7 @@ export function hideCaches(map: WorldMap, trees: TreeInstance[]): Cache[] {
   const flat = (x: number, z: number) => {
     const { ix, iz } = g.toGrid(x, z);
     g.normalAt(ix, iz, n);
-    return n.y > 0.9;
+    return n.y > 0.87;
   };
   const free = (x: number, z: number, roadGap: number) =>
     Math.abs(x) < half && Math.abs(z) < half &&
@@ -99,7 +99,7 @@ export function hideCaches(map: WorldMap, trees: TreeInstance[]): Cache[] {
   }
   // Glades deep in the woods: lots of forest all round.
   for (let k = 0; k < 2; k++) {
-    place('glade', 400, 70, () => {
+    place('glade', 1500, 70, () => {
       const [x, z] = anywhere();
       if (biomeAt(x, z) !== Biome.Forest) return null;
       for (let a = 0; a < 6; a++) if (biomeAt(x + Math.cos(a) * 30, z + Math.sin(a) * 30) !== Biome.Forest) return null;
@@ -107,7 +107,7 @@ export function hideCaches(map: WorldMap, trees: TreeInstance[]): Cache[] {
     });
   }
   // A ledge up in the mountains.
-  place('ledge', 600, 60, () => {
+  place('ledge', 1500, 60, () => {
     const [x, z] = anywhere();
     const b = biomeAt(x, z);
     return (b === Biome.Alpine || b === Biome.Rock) && g.heightAt(x, z) > 110 ? [x, z] : null;
@@ -127,7 +127,7 @@ export function hideCaches(map: WorldMap, trees: TreeInstance[]): Cache[] {
   }
   // Hilltops: higher than everything 60 m around.
   for (let k = 0; k < 2; k++) {
-    place('hilltop', 500, 50, () => {
+    place('hilltop', 1500, 50, () => {
       const [x, z] = anywhere();
       const h = g.heightAt(x, z);
       if (h < 40 || h > 150) return null;

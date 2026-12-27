@@ -6,6 +6,8 @@ import { Biome, type WorldMap } from './WorldGen';
 export const TREE_PINE = 0;
 export const TREE_OAK = 1;
 export const TREE_BUSH = 2;
+export const TREE_BIRCH = 3;
+export const BOULDER = 4;
 
 /** Spacing of the scatter grid, metres: one tree at most per cell. */
 const CELL = 4.5;
@@ -36,13 +38,22 @@ export function plantForest(map: WorldMap): TreeInstance[] {
       if (ix < 2 || iz < 2 || ix >= g.n - 2 || iz >= g.n - 2) continue;
       const i = iz * g.n + ix;
       const b = map.biome[i];
-      if (b === Biome.Water || b === Biome.Shore || b === Biome.Road || b === Biome.Snow || b === Biome.Rock) continue;
+      if (b === Biome.Water || b === Biome.Shore || b === Biome.Road || b === Biome.Snow) continue;
       // Near road surface, or under or right beside water.
       if (map.net.mask[i] > 0.01) continue;
       if (nearWet(map, ix, iz)) continue;
       g.normalAt(ix, iz, n);
-      if (n.y < 0.78) continue;
+      // Boulders come to rest on scree and high ground, with a stray one in the fields.
+      const rocky = b === Biome.Rock ? 0.05 : b === Biome.Alpine ? 0.03 : 0.0035;
+      const stone = n.y > 0.66 && hash2(seed + 7, cx, cz) < rocky;
+      if (!stone && (b === Biome.Rock || n.y < 0.78)) continue;
       if (clear.some((c) => Math.abs(c.x - px) < c.r && Math.abs(c.z - pz) < c.r && Math.hypot(c.x - px, c.z - pz) < c.r)) continue;
+
+      if (stone) {
+        const s = hash2(seed + 3, cx, cz);
+        trees.push({ x: px, y: g.heightAt(px, pz), z: pz, kind: BOULDER, scale: 0.35 + s * s * 1.5, yaw: hash2(seed + 6, cx, cz) * Math.PI * 2, tint: hash2(seed + 4, cx, cz) });
+        continue;
+      }
 
       // Woods come in clumps.
       const clump = noise.noise(px / 90, pz / 90) * 0.6 + noise.noise(px / 23, pz / 23) * 0.4;
@@ -62,7 +73,9 @@ export function plantForest(map: WorldMap): TreeInstance[] {
       }
       // Conifers up high and in the thick of the woods, broadleaves lower down.
       const pineChance = b === Biome.Alpine ? 1 : Math.min(1, Math.max(0, (h - 45) / 50)) * 0.8 + 0.2;
-      const kind = hash2(seed + 5, cx, cz) < pineChance ? TREE_PINE : TREE_OAK;
+      // Birches gather in stands, mostly out in the open or by the edge of a wood.
+      const stand = noise.noise(px / 60 + 50, pz / 60) > (b === Biome.Forest ? 0.3 : 0.05);
+      const kind = hash2(seed + 5, cx, cz) < pineChance ? TREE_PINE : stand ? TREE_BIRCH : TREE_OAK;
       trees.push({
         x: px,
         y: g.heightAt(px, pz),

@@ -72,12 +72,14 @@ export interface FirePitOptions {
   position: Vec3;
   /** Damage per second while standing in it. */
   perSecond?: DamagePacket[];
+  /** False: no lamp of its own (a LightPool lends it one). Default true. */
+  light?: boolean;
 }
 
 /** Flames flicker: scale and light intensity wobble on a few sine waves. */
 class Flicker extends Component {
   private t = Math.random() * 10;
-  constructor(private flames: THREE.Object3D[], private light: THREE.PointLight) {
+  constructor(private flames: THREE.Object3D[], private light?: THREE.PointLight) {
     super();
   }
   update(time: FrameTime): void {
@@ -87,7 +89,7 @@ class Flicker extends Component {
       const s = 1 + 0.18 * Math.sin(t * 9 + i * 2.1) + 0.1 * Math.sin(t * 23 + i);
       f.scale.set(1, s, 1);
     });
-    this.light.intensity = 9 + 2.5 * Math.sin(t * 11) + 1.5 * Math.sin(t * 27);
+    if (this.light) this.light.intensity = 9 + 2.5 * Math.sin(t * 11) + 1.5 * Math.sin(t * 27);
   }
 }
 
@@ -98,9 +100,12 @@ export function addFirePit(game: Game, o: FirePitOptions): Entity {
   const model = buildModel('fire_pit');
   root.add(model);
   const flames = modelParts(model, 'flame');
-  const light = new THREE.PointLight(0xff9a4a, 10, 9, 1.6);
-  light.position.y = 0.9;
-  root.add(light);
+  let light: THREE.PointLight | undefined;
+  if (o.light !== false) {
+    light = new THREE.PointLight(0xff9a4a, 10, 9, 1.6);
+    light.position.y = 0.9;
+    root.add(light);
+  }
 
   const e = new Entity(o.name, root);
   e.tags.add('hazard');

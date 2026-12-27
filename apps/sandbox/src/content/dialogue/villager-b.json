@@ -1,14 +1,36 @@
 {
   "id": "villager-b",
   "speaker": "{npc.name}",
-  "start": "hello",
+  "start": [
+    {
+      "if": [
+        {
+          "if": "flag",
+          "flag": "world.valley-free"
+        }
+      ],
+      "node": "hero"
+    },
+    {
+      "node": "hello"
+    }
+  ],
   "nodes": {
     "hello": {
       "text": "Hm? Oh, hello. Sorry, I was miles away.",
       "choices": [
-        { "text": "Busy day?", "next": "busy" },
-        { "text": "Where does the road go?", "next": "road" },
-        { "text": "I'll leave you to it.", "next": null }
+        {
+          "text": "Busy day?",
+          "next": "busy"
+        },
+        {
+          "text": "Where does the road go?",
+          "next": "road"
+        },
+        {
+          "text": "I'll leave you to it.",
+          "next": null
+        }
       ]
     },
     "busy": {
@@ -17,6 +39,10 @@
     },
     "road": {
       "text": "Follow it far enough and you'll reach {npc.town}. Keep away from the {npc.campDir}, though. {npc.camp} is no place for travellers.",
+      "next": "hello"
+    },
+    "hero": {
+      "text": "I told my cousin I'd met you. Now I have, so it wasn't a lie for long. Thank you, truly.",
       "next": "hello"
     }
   }
