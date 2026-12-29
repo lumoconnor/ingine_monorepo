@@ -13,10 +13,11 @@ import { LightPool } from '@ingine/engine/render/LightPool';
 import { DayNight } from '@ingine/engine/world/sky/DayNight';
 import { setSurfaceStyle } from '@ingine/engine/render/materials';
 import { WaterBody } from '@ingine/engine/world/water/WaterGrid';
+import { Waterfalls } from '@ingine/engine/world/water/Waterfalls';
 import { addBridge } from '@ingine/engine/world/bridges';
 import { buildSettlements } from './buildSettlements';
 import { buildOutposts, Dormancy } from './buildOutposts';
-import { Forest, oakGeometry, pineGeometry, bushGeometry, birchGeometry, boulderGeometry } from '@ingine/engine/world/vegetation/Forest';
+import { Forest, oakGeometry, pineGeometry, bushGeometry, birchGeometry, boulderGeometry, riverStoneGeometry } from '@ingine/engine/world/vegetation/Forest';
 import { StaticBatch } from '@ingine/engine/world/StaticBatch';
 import { addChest } from '@ingine/engine/world/containers';
 import { createPlayer } from '@ingine/engine/gameplay/player/createPlayer';
@@ -87,6 +88,7 @@ export class WorldLevel implements Level {
     const water = new Entity('world-water');
     water.tags.add('water');
     water.add(new WaterBody({ water: map.water, ground: map.grid }));
+    water.add(new Waterfalls(map.hydro.chutes));
     game.world.spawn(water);
 
     for (const b of map.net.bridges) {
@@ -108,6 +110,20 @@ export class WorldLevel implements Level {
       }),
     );
     game.world.spawn(woods);
+    const stones = new Entity('river-stones');
+    stones.add(
+      new Forest({
+        kinds: [
+          { geometry: riverStoneGeometry(0x85827a), trunk: { radius: 0.85, height: 0.85 } },
+          { geometry: riverStoneGeometry(0x98907f, true) },
+        ],
+        trees: map.stones,
+        still: true,
+        drawDistance: 420,
+        focus: () => ctrl?.feetPosition ?? map.spawn,
+      }),
+    );
+    game.world.spawn(stones);
     const touch = game.input.preferTouch;
     const meadow = new Entity('grass');
     meadow.add(

@@ -177,7 +177,8 @@ src/
     StaticBatch.ts           collects many static pieces into one mesh per colour + one fixed body (a whole village in a few draw calls)
     vegetation/Forest.ts     a whole map of trees: instanced per region (far regions hidden, only near ones cast shadows), trunk colliders only near the player; greybox pine, oak and bush models
     buildings.ts             greybox architecture into a StaticBatch: buildHouse (enterable, returns its doorway), buildTower (roofed, battlements or broken), buildWallRun, buildFence, buildStall, buildWell
-    water/WaterGrid.ts       rivers and lakes on a grid (surface height + current per vertex), WaterBody draws and registers it
+    water/WaterGrid.ts       rivers and lakes on a grid (surface height + current per vertex), WaterBody draws and registers it; `detail` is the same water as fine as the ground, for drawing and swimming
+    water/Waterfalls.ts      falls as tumbling sheets of water with spray at the foot
   procgen/
     random.ts                seeded hashes and per-layer sub-seeds
     fractal.ts               smoothstep

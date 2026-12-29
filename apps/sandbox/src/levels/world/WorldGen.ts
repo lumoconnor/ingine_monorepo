@@ -12,7 +12,7 @@ import { placeSites, type Site } from './sites';
 import { buildRoads, type RoadNet } from './roads';
 import { layoutSettlements, type Settlement } from './settlements';
 import { layoutOutposts, type Outpost } from './outposts';
-import { plantForest } from './forest';
+import { plantForest, riverStones } from './forest';
 import { hideCaches, type Cache } from './secrets';
 import type { GrassSample } from '@ingine/engine/world/vegetation/Grass';
 import type { TreeInstance } from '@ingine/engine/world/vegetation/Forest';
@@ -42,7 +42,7 @@ export const BIOME_INFO: { name: string; color: number }[] = [
   { name: 'Rock', color: 0x8a8378 },
   { name: 'Snow', color: 0xeef1f4 },
   { name: 'Water', color: 0x3a7fae },
-  { name: 'Shore', color: 0xc2b588 },
+  { name: 'Shore', color: 0xab9f80 },
   { name: 'Road', color: 0x9a8160 },
 ];
 
@@ -91,6 +91,8 @@ export class WorldMap implements TerrainSource {
   outposts: Outpost[] = [];
   /** Every tree and bush. */
   trees: TreeInstance[] = [];
+  /** Boulders and cobbles along the rivers. */
+  stones: TreeInstance[] = [];
   /** Hidden caches. */
   caches: Cache[] = [];
   /** Who speaks for each settlement, and the work they have going. */
@@ -117,10 +119,10 @@ export class WorldMap implements TerrainSource {
 
   /** 0..1: sand and gravel along the lake, and a narrower strip along the rivers. */
   private shoreAt(i: number, h: number, wl: number): number {
-    const { lake, bank } = this.hydro;
+    const { lake, bank, bar } = this.hydro;
     const s = bank[i];
-    // The grade right beside the channel is a cut bank on steep ground: that stays rock.
-    const river = s < 4 ? 1 - smoothstep(s, 0.8, 3.2) : 0;
+    // Gravel in bars, a hand's width of it elsewhere: mostly the grass comes right down to the water.
+    const river = s < 12 ? 1 - smoothstep(s, 0.1 + 2.2 * bar[i], 0.7 + 4.5 * bar[i]) : 0;
     const onLake = !!lake && wl === wl && Math.abs(wl - lake.level) < 0.05;
     // (A river's last stretch lies at the lake's level too, but its water map is coarse: its own distance is smoother.)
     return Math.max(river, onLake ? (1 - smoothstep(h - wl, 0.2, 0.75)) * smoothstep(s, 11, 14) : 0);
@@ -172,7 +174,10 @@ export class WorldMap implements TerrainSource {
     const bare = Math.max(w.road * 1.6, w.bed, w.shore * 1.3, w.rock, w.snow);
     if (bare > 0.8) return false;
     out.density = (1 - bare) * (1 - 0.55 * w.forest) * (1 - 0.35 * w.alpine);
-    out.height = 0.4 + 0.22 * w.dry - 0.12 * w.alpine + 0.1 * w.forest;
+    // Reeds and long grass by the water.
+    const s = this.hydro.bank[iz * g.n + ix];
+    const reeds = s > 0 && s < 4 ? (1 - smoothstep(s, 0.8, 4)) * (1 - this.hydro.bar[iz * g.n + ix]) : 0;
+    out.height = 0.55 * reeds + 0.4 + 0.22 * w.dry - 0.12 * w.alpine + 0.1 * w.forest;
     out.flowers = 0.045 * (1 - w.forest) * (1 - w.dry * 0.6) * (1 - w.alpine);
     out.y = g.heightAt(x, z);
     this.colorAt(ix, iz, _n, out.color);
@@ -340,14 +345,16 @@ export function generateWorld(settings: WorldSettings): WorldMap {
   findSpawn(map);
 
   // Sites and the roads between them (both reshape the ground), then the biomes once more.
+  const uncut = g.heights.slice();
   map.sites = placeSites(map, nearWater);
-  map.net = buildRoads(map, map.sites);
+  map.net = buildRoads(map, map.sites, uncut);
   map.classify();
   map.settlements = layoutSettlements(map, map.sites);
   map.reeves = appointReeves(map);
   spawnInVillage(map);
   map.outposts = layoutOutposts(map, map.sites);
   map.trees = plantForest(map);
+  map.stones = riverStones(map);
   map.caches = hideCaches(map, map.trees);
   map.bounties = planBounties(map);
   map.spawn.y = g.heightAt(map.spawn.x, map.spawn.z) + 0.05;

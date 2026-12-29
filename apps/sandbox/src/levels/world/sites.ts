@@ -210,15 +210,20 @@ export function shoreline(map: WorldMap): Shoreline {
   for (const way of [1, -1]) {
     for (let n = 0; n < G * G; n++) {
       const k = way > 0 ? n : G * G - 1 - n;
+      if (dist[k] === 0) continue;
       const ix = k % G;
       const iz = (k / G) | 0;
-      for (const [dx, dz, step] of near) {
+      for (let j = 0; j < 4; j++) {
+        const [dx, dz, step] = near[j];
         const x = ix + dx * way;
         const z = iz + dz * way;
         if (x < 0 || z < 0 || x >= G || z >= G) continue;
         const o = z * G + x;
         const d = dist[o] + step * g.cell;
-        if (d < dist[k] && d < 15) [dist[k], level[k]] = [d, level[o]];
+        if (d < dist[k] && d < 15) {
+          dist[k] = d;
+          level[k] = level[o];
+        }
       }
     }
   }
@@ -237,13 +242,20 @@ export function besideWater(shore: Shoreline, k: number, h: number, to: number):
   return Math.max(to, Math.min(h, wl + 0.4));
 }
 
-/** Rounds off the banks once sites and roads have been cut into them, leaving the roads (`road` > 0) be. */
-export function softenBanks(map: WorldMap, road: Float32Array, passes = 4): void {
+/** Rounds off the banks once sites and roads have been cut into them, leaving the roads (`road` > 0) and every bank nobody touched (still as in `uncut`) be. */
+export function softenBanks(map: WorldMap, road: Float32Array, uncut: Float32Array, passes = 4): void {
   const g = map.grid;
   const G = g.n;
   const { dist, level } = shoreline(map);
   const cells: number[] = [];
+  const touched = new Uint8Array(G * G);
   for (let k = 0; k < G * G; k++) {
+    if (dist[k] >= 15 || Math.abs(g.heights[k] - uncut[k]) < 0.05) continue;
+    const x = k % G;
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (x + dx >= 0 && x + dx < G) touched[k + dz * G + dx] = 1;
+  }
+  for (let k = 0; k < G * G; k++) {
+    if (!touched[k]) continue;
     const x = k % G;
     if (road[k] <= 0 && dist[k] > 0 && dist[k] < 15 && x > 0 && x < G - 1 && k >= G && k < G * (G - 1)) cells.push(k);
   }
@@ -253,12 +265,13 @@ export function softenBanks(map: WorldMap, road: Float32Array, passes = 4): void
       let sum = g.heights[k] * 2;
       let n = 2;
       for (const o of [k - 1, k + 1, k - G, k + G]) {
-        if (dist[o] === 0) continue;
-        sum += g.heights[o];
+        // Slope down to the water, not to the bed under it.
+        sum += dist[o] === 0 ? Math.max(g.heights[o], Math.min(g.heights[k], level[o])) : g.heights[o];
         n++;
       }
-      // The bank still holds the water in.
-      next[i] = Math.max(sum / n, Math.min(g.heights[k], level[k] + 0.4));
+      // The bank still holds the water in (beside a fall, its own water: the nearest may be the pool below).
+      const own = map.wet[k] === map.wet[k] ? map.wet[k] : -Infinity;
+      next[i] = Math.max(sum / n, Math.min(g.heights[k], Math.max(level[k] + 0.4, own + 0.1)));
     });
     cells.forEach((k, i) => (g.heights[k] = next[i]));
   }

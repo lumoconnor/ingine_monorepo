@@ -64,18 +64,20 @@ const { chromium } = require('playwright');
     }
 
     // 4. Sprint across the land for 20 s, crossing chunk borders
-    const start = C.feetPosition.clone();
-    let lowest = Infinity, groundedFrames = 0;
+    // (Ground covered, not distance from the start: the way may bend round a hill too steep to climb.)
+    const last = C.feetPosition.clone();
+    let lowest = Infinity, groundedFrames = 0, travelled = 0;
     down('KeyW'); down('ShiftLeft');
     for (let i = 0; i < 1200; i++) {
       if (i % 240 === 0) C.yaw += 0.6;
       step(1);
       lowest = Math.min(lowest, above());
+      travelled += Math.hypot(C.feetPosition.x - last.x, C.feetPosition.z - last.z);
+      last.copy(C.feetPosition);
       if (C.grounded) groundedFrames++;
     }
     up('KeyW'); up('ShiftLeft'); step(30);
-    const travelled = Math.hypot(C.feetPosition.x - start.x, C.feetPosition.z - start.z);
-    check('walks across chunks without sinking', lowest > -0.3 && travelled > 60 && groundedFrames > 900,
+    check('walks across chunks without sinking', lowest > -0.3 && travelled > 80 && groundedFrames > 900,
       `travelled=${travelled.toFixed(0)}m lowest=${lowest.toFixed(3)} grounded=${groundedFrames}/1200 colliders=${streamer.colliderCount}`);
 
     // 5. Teleport far away: the collider there must exist before the player falls

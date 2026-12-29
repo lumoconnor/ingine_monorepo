@@ -65,7 +65,7 @@ const PATH_W = 2.4;
  * 4. Where a route crosses water it becomes a bridge: a level deck from bank
  *    to bank with the road ramping up to meet it.
  */
-export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
+export function buildRoads(map: WorldMap, sites: Site[], uncut: Float32Array): RoadNet {
   const g = map.grid;
   const W = map.water;
   const N = W.n;
@@ -267,7 +267,8 @@ export function buildRoads(map: WorldMap, sites: Site[]): RoadNet {
 
   // --- 3. Press into the terrain -------------------------------------------------
   const mask = carve(map, roads);
-  softenBanks(map, mask);
+  evenSurface(map, mask);
+  softenBanks(map, mask, uncut);
   // Road heights are final now: read them back so decks, markers and checks agree with the ground.
   for (const r of roads) for (const p of r.points) if (!p.bridge) p.y = g.heightAt(p.x, p.z);
   return { roads, bridges, mask };
@@ -362,6 +363,19 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
     to,
     points: line.map((p, i) => ({ x: p.x, z: p.z, y: y[i], ...(pinned[i] && i > 0 && i < line.length - 1 ? { bridge: true } : {}) })),
   };
+}
+
+/** Takes out the bump where one road runs onto another. */
+function evenSurface(map: WorldMap, mask: Float32Array): void {
+  const H = map.grid.heights;
+  const G = map.grid.n;
+  const cells: number[] = [];
+  for (let k = G; k < G * (G - 1); k++) if (mask[k] > 0.7 && [k - 1, k + 1, k - G, k + G].every((o) => mask[o] > 0.7)) cells.push(k);
+  const next = new Float32Array(cells.length);
+  for (let pass = 0; pass < 6; pass++) {
+    cells.forEach((k, i) => (next[i] = (H[k] * 2 + H[k - 1] + H[k + 1] + H[k - G] + H[k + G]) / 6));
+    cells.forEach((k, i) => (H[k] = next[i]));
+  }
 }
 
 /** Write road heights into the grid with soft shoulders; returns the surface mask. */

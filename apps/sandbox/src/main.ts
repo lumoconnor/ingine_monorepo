@@ -42,7 +42,7 @@ function pickLevel(): { level: Level; saveKey?: string } {
     // Each world keeps its own save so positions never carry across worlds. The version goes up
     // when the same seed builds a different world (v2: the 1 km resize and starting in a village;
     // v3: weathered hills, smoother rivers).
-    return { level: new WorldLevel(seed), saveKey: `ingine.world.v3.${seed}` };
+    return { level: new WorldLevel(seed), saveKey: `ingine.world.v4.${seed}` };
   }
   return { level: new PlaygroundLevel() };
 }

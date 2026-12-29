@@ -90,6 +90,61 @@ export function plantForest(map: WorldMap): TreeInstance[] {
   return trees;
 }
 
+/** Kinds of `riverStones`. */
+export const STONE_BIG = 0;
+export const STONE_SMALL = 1;
+
+/**
+ * Stones along the rivers: cobbles on the gravel bars, boulders where the
+ * water runs fast, and a jumble of them round the foot and the lip of every
+ * fall. Quiet stretches get next to none.
+ */
+export function riverStones(map: WorldMap): TreeInstance[] {
+  const seed = subSeed(map.seed, 'river-stones');
+  const g = map.grid;
+  const n = { x: 0, y: 0, z: 0 };
+  const out: TreeInstance[] = [];
+  map.hydro.rivers.forEach((r, ri) => {
+    const P = r.points;
+    for (let i = 1; i < P.length - 1; i++) {
+      const p = P[i];
+      const a = P[Math.max(0, i - 5)];
+      const b = P[Math.min(P.length - 1, i + 5)];
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const nx = -(b.z - a.z) / l;
+      const nz = (b.x - a.x) / l;
+      const grade = Math.min(1, (a.level - b.level) / l / 0.35);
+      for (let k = 0; k < 7; k++) {
+        const h = (q: number) => hash2(seed + q * 31 + ri, i, k);
+        // Across the river: from the middle to a few strides up either bank.
+        const side = h(1) < 0.5 ? -1 : 1;
+        const off = p.width / 2 + (h(2) * h(2) * 7 - 2.2);
+        const x = p.x + nx * side * off + (h(3) - 0.5) * 2;
+        const z = p.z + nz * side * off + (h(4) - 0.5) * 2;
+        const { ix, iz } = g.toGrid(x, z);
+        if (ix < 2 || iz < 2 || ix >= g.n - 2 || iz >= g.n - 2) continue;
+        const c = iz * g.n + ix;
+        if (map.net.mask[c] > 0.01 || map.hydro.bank[c] > 1.4 + 3 * Math.max(p.chute ? 1 : 0, p.pool ?? 0)) continue;
+        g.normalAt(ix, iz, n);
+        if (n.y < 0.72) continue;
+        // Keep the way over bridges, and under them, clear.
+        if (map.net.bridges.some((q) => Math.hypot((q.ax + q.bx) / 2 - x, (q.az + q.bz) / 2 - z) < q.length / 2 + 3)) continue;
+        if (map.sites.some((s) => Math.hypot(s.x - x, s.z - z) < s.radius)) continue;
+        const bar = map.hydro.bar[c] * (1 - 0.5 * (off < p.width / 2 ? 1 : 0));
+        const fast = Math.max(grade, p.foam * 0.8, p.chute ? 1 : 0);
+        if (h(5) > 0.03 + 0.5 * bar + 0.75 * fast) continue;
+        const big = h(6) < 0.12 + 0.55 * fast;
+        const s = h(7);
+        const scale = big ? 0.32 + s * s * (0.35 + 0.8 * fast) : 0.08 + s * 0.17;
+        // Bedded in: the lowest ground under it, and a bit more.
+        const low = Math.min(...[[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => g.heightAt(x + dx * scale * 0.7, z + dz * scale * 0.7)));
+        out.push({ x, y: low - scale * 0.12, z, kind: big ? STONE_BIG : STONE_SMALL, scale, yaw: h(8) * Math.PI * 2, tint: h(9) });
+      }
+    }
+  });
+  return out;
+}
+
 /** Is there water at or right next to this grid vertex? */
 function nearWet(map: WorldMap, ix: number, iz: number): boolean {
   const n = map.grid.n;
