@@ -87,6 +87,11 @@ export function buildRoads(map: WorldMap, sites: Site[], uncut: Float32Array): R
       if (wet) {
         const still = W.flowX[i] === 0 && W.flowZ[i] === 0 && Math.abs(wl - lakeLevel) < 0.01;
         wetCost[i] = still ? 400 : 60;
+      } else {
+        // The bank itself is no place for a road: cross it, don't follow it.
+        const s = map.hydro.bank[iz * STEP * g.n + ix * STEP];
+        const lake = map.hydro.offShore(W.minX + ix * cell, W.minZ + iz * cell);
+        wetCost[i] = 22 * (1 - smoothstep(Math.min(s, lake - 4), 3, 8));
       }
     }
   }
@@ -97,7 +102,7 @@ export function buildRoads(map: WorldMap, sites: Site[], uncut: Float32Array): R
     for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
       const x = cx + dx;
       const z = cz + dz;
-      if (x >= 0 && z >= 0 && x < N && z < N && wetCost[z * N + x]) wetCost[z * N + x] = 400;
+      if (x >= 0 && z >= 0 && x < N && z < N && wetCost[z * N + x] >= 60) wetCost[z * N + x] = 400;
     }
   }
 
@@ -219,7 +224,7 @@ export function buildRoads(map: WorldMap, sites: Site[], uncut: Float32Array): R
       for (let j = Math.min(out.length - 1, i + 40); j > i + 3; j--) {
         const d = Math.hypot((out[i] % N) - (out[j] % N), ((out[i] / N) | 0) - ((out[j] / N) | 0));
         if (d > 3 || Math.abs(H[out[i]] - H[out[j]]) > d * cell * (kind === 'road' ? 0.3 : 0.55)) continue;
-        if (wetCost[out[i]] || wetCost[out[j]]) continue;
+        if (wetCost[out[i]] > 1 || wetCost[out[j]] > 1) continue;
         // The cells in between, so the new stretch is as unbroken as the rest.
         const [ax, az, bx, bz] = [out[i] % N, (out[i] / N) | 0, out[j] % N, (out[j] / N) | 0];
         const n = Math.max(Math.abs(bx - ax), Math.abs(bz - az));
@@ -240,7 +245,7 @@ export function buildRoads(map: WorldMap, sites: Site[], uncut: Float32Array): R
     let run: number[] = [];
     const flush = () => {
       if (run.length >= 2) {
-        const road = makeRoad(map, run, link.kind, link.a.id, link.b.id, bridges, surface);
+        const road = makeRoad(map, run, link.kind, link.a.id, link.b.id, bridges, surface, roads);
         roads.push(road);
         for (const p of road.points) {
           const c = cellOf(p.x, p.z);
@@ -275,7 +280,7 @@ export function buildRoads(map: WorldMap, sites: Site[], uncut: Float32Array): R
 }
 
 /** Cells -> a smooth line with an even height profile; water crossings become bridges. */
-function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: string, to: string, bridges: Bridge[], surface: Float32Array): Road {
+function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: string, to: string, bridges: Bridge[], surface: Float32Array, roads: Road[]): Road {
   const g = map.grid;
   const W = map.water;
   const N = W.n;
@@ -287,6 +292,19 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
   for (let k = 0; k < 8; k++) {
     line = line.map((p, i) => (i === 0 || i === line.length - 1 ? p : { x: p.x * 0.5 + (line[i - 1].x + line[i + 1].x) * 0.25, z: p.z * 0.5 + (line[i - 1].z + line[i + 1].z) * 0.25 }));
   }
+
+  // An older road may have been nudged off its cells: end on the road itself, not where it was planned.
+  const joinY = [NaN, NaN];
+  for (const [i, near, e] of [[0, 1, 0], [line.length - 1, line.length - 2, 1]]) {
+    let best = 9;
+    let end = line[i];
+    for (const r of roads) for (const q of r.points) {
+      const d = Math.hypot(q.x - line[i].x, q.z - line[i].z);
+      if (d < best) [best, end, joinY[e]] = [d, { x: q.x, z: q.z }, q.y];
+    }
+    if (line[near]) line[i] = end;
+  }
+  line = keepOffBanks(map, line, width / 2 + 2);
 
   const ground = line.map((p) => g.heightAt(p.x, p.z));
   const level = line.map((p, i) => {
@@ -326,8 +344,8 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
   }
   // The ends meet whatever is already there (a site's ground, an older road).
   pinned[0] = pinned[line.length - 1] = 1;
-  const s0 = surface[cells[0]];
-  const s1 = surface[cells[cells.length - 1]];
+  const s0 = joinY[0] === joinY[0] ? joinY[0] : surface[cells[0]];
+  const s1 = joinY[1] === joinY[1] ? joinY[1] : surface[cells[cells.length - 1]];
   if (s0 === s0) y[0] = s0;
   if (s1 === s1) y[line.length - 1] = s1;
 
@@ -363,6 +381,78 @@ function makeRoad(map: WorldMap, cells: number[], kind: 'road' | 'path', from: s
     to,
     points: line.map((p, i) => ({ x: p.x, z: p.z, y: y[i], ...(pinned[i] && i > 0 && i < line.length - 1 ? { bridge: true } : {}) })),
   };
+}
+
+/**
+ * Moves a road out of the rivers and the lake it runs beside, so they never wash part of it away. Where it
+ * really crosses, only the few metres either side of the crossing stay put, for the bridge.
+ */
+function keepOffBanks(map: WorldMap, line: P[], clear: number): P[] {
+  const g = map.grid;
+  const { bank, offShore } = map.hydro;
+  const across = map.water.detail?.across;
+  if (!across || line.length < 5) return line;
+  const at = (f: Float32Array, p: P): number => {
+    const { ix, iz } = g.toGrid(p.x, p.z);
+    return f[iz * g.n + ix];
+  };
+  const pts = line.map((p) => ({ ...p }));
+  for (let round = 0; round < 8; round++) {
+    const s = pts.map((p) => at(bank, p));
+    const side = pts.map((p) => Math.sign(at(across, p)) || 1);
+    let moved = false;
+    for (let i = 0; i < pts.length; i++) {
+      if (s[i] >= clear) continue;
+      let j = i;
+      while (j + 1 < pts.length && s[j + 1] < clear) j++;
+      const before = side[Math.max(0, i - 1)];
+      const after = side[Math.min(pts.length - 1, j + 1)];
+      // The middle of the crossing, if it comes out on the far side.
+      let mid = -1;
+      if (before !== after) {
+        for (let k = i; k <= j; k++) if (mid < 0 || Math.abs(at(across, pts[k])) < Math.abs(at(across, pts[mid]))) mid = k;
+      }
+      for (let k = Math.max(1, i); k <= Math.min(pts.length - 2, j); k++) {
+        if (mid >= 0 && Math.abs(k - mid) <= 5) continue;
+        const to = mid < 0 || k < mid ? before : after;
+        const p = pts[k];
+        // Uphill on the distance across the river is straight away from it.
+        const gx = at(across, { x: p.x + 1.5, z: p.z }) - at(across, { x: p.x - 1.5, z: p.z });
+        const gz = at(across, { x: p.x, z: p.z + 1.5 }) - at(across, { x: p.x, z: p.z - 1.5 });
+        const l = Math.hypot(gx, gz);
+        if (l < 0.5) continue;
+        const step = Math.min(2, side[k] === to ? clear - s[k] + 0.3 : 2) * to;
+        p.x += (gx / l) * step;
+        p.z += (gz / l) * step;
+        moved = true;
+      }
+      i = j;
+    }
+    // The lake's edge is flatter, so stay further back from it (but leave the river mouths to the rule above).
+    for (let k = 1; k < pts.length - 1; k++) {
+      const p = pts[k];
+      const d = offShore(p.x, p.z);
+      if (d >= clear + 4 || d < -8 || s[k] < clear + 4) continue;
+      const gx = offShore(p.x + 2, p.z) - offShore(p.x - 2, p.z);
+      const gz = offShore(p.x, p.z + 2) - offShore(p.x, p.z - 2);
+      const l = Math.hypot(gx, gz);
+      if (l < 0.5) continue;
+      const step = Math.min(2, clear + 4.3 - d);
+      p.x += (gx / l) * step;
+      p.z += (gz / l) * step;
+      moved = true;
+    }
+    if (!moved) break;
+    // Ease the kinks this leaves.
+    for (let pass = 0; pass < 2; pass++) {
+      const from = pts.map((p) => ({ ...p }));
+      for (let i = 1; i < pts.length - 1; i++) {
+        pts[i].x = from[i].x * 0.5 + (from[i - 1].x + from[i + 1].x) * 0.25;
+        pts[i].z = from[i].z * 0.5 + (from[i - 1].z + from[i + 1].z) * 0.25;
+      }
+    }
+  }
+  return resample(pts, LINE_STEP);
 }
 
 /** Takes out the bump where one road runs onto another. */

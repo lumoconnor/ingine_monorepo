@@ -224,6 +224,23 @@ export function layoutSettlements(map: WorldMap, sites: Site[]): Settlement[] {
   return out;
 }
 
+type Rect = Pick<Building, 'x' | 'z' | 'yaw' | 'w' | 'd'>;
+
+/** Do two buildings stand less than about 0.8 m apart? */
+function tooClose(a: Rect, b: Rect): boolean {
+  const corners = (r: Rect): [number, number][] => {
+    const [c, s, w, d] = [Math.cos(r.yaw), Math.sin(r.yaw), r.w / 2 + 0.42, r.d / 2 + 0.42];
+    return [[-w, -d], [w, -d], [w, d], [-w, d]].map(([x, z]) => [r.x + x * c + z * s, r.z - x * s + z * c]);
+  };
+  const [A, B] = [corners(a), corners(b)];
+  // Apart if some wall's direction separates them.
+  return ![a, b].some((r) => [r.yaw, r.yaw + Math.PI / 2].some((yaw) => {
+    const along = (p: [number, number]): number => p[0] * Math.cos(yaw) - p[1] * Math.sin(yaw);
+    const [pa, pb] = [A.map(along), B.map(along)];
+    return Math.max(...pa) <= Math.min(...pb) || Math.max(...pb) <= Math.min(...pa);
+  }));
+}
+
 function layout(map: WorldMap, site: Site, usedNames: Set<string>): Settlement {
   const rand = mulberry32(subSeed(map.seed, 'settle:' + site.id));
   const pick = <T>(a: T[]): T => a[Math.floor(rand() * a.length)];
@@ -375,6 +392,8 @@ function layout(map: WorldMap, site: Site, usedNames: Set<string>): Settlement {
   const tryPlace = (kind: BuildingKind, x: number, z: number, yaw: number, w: number, d: number, opts: { enterable?: boolean; style?: number; roof?: 'gable' | 'flat'; crenels?: boolean } = {}): Building | null => {
     const ks = footprint(x, z, yaw, w, d, 0.8);
     if (!clear(ks)) return null;
+    // Cells are coarse: corners set at an angle could still end up too close.
+    if (buildings.some((o) => tooClose(o, { x, z, yaw, w, d }))) return null;
     // The spot in front of the door must be open ground.
     const front = local(x, z, yaw, 0, d / 2 + 1.8);
     const fk = toCell(front[0], front[1]);

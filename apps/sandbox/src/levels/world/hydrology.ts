@@ -55,6 +55,8 @@ export interface Hydrology {
   bank: Float32Array;
   /** Per height-grid vertex near a river: 0..1, how much of a gravel bar lies there. */
   bar: Float32Array;
+  /** Metres from a point to the lake's edge, negative in it (good to ~16 m); Infinity without a lake. */
+  offShore: (x: number, z: number) => number;
   /** The falls, ready to draw. */
   chutes: Chute[];
 }
@@ -287,7 +289,9 @@ export function generateWater(grid: HeightGrid, seed: number, avoid: { x: number
 
   // --- 5. Carve ---------------------------------------------------------------
   const { bank, bar } = carve(grid, water, rivers, lake, new Noise2D(subSeed(seed, 'gorge')));
-  return { water, bank, bar, chutes, lake: lake ? { x: lake.x, z: lake.z, level: lake.level, area: lake.area } : null, rivers, falls };
+  const shore = lake && lakeDistance(lake.mask, water.n, water.cell);
+  const offShore = (x: number, z: number): number => (shore ? sampleGrid(shore, water.n, (x - water.minX) / water.cell, (z - water.minZ) / water.cell) : Infinity);
+  return { water, bank, bar, offShore, chutes, lake: lake ? { x: lake.x, z: lake.z, level: lake.level, area: lake.area } : null, rivers, falls };
 }
 
 /**

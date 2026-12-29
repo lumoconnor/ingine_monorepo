@@ -239,7 +239,8 @@ export function besideWater(shore: Shoreline, k: number, h: number, to: number):
   if (d === Infinity) return to;
   const wl = shore.level[k];
   if (to > h) return Math.min(to, Math.max(h, wl + 0.4 + d * 1.2));
-  return Math.max(to, Math.min(h, wl + 0.4));
+  // (Further back it may dip gently below the water's level: the bank in between holds it.)
+  return Math.max(to, Math.min(h, wl + 0.4 - Math.max(0, d - 4) * 0.4));
 }
 
 /** Rounds off the banks once sites and roads have been cut into them, leaving the roads (`road` > 0) and every bank nobody touched (still as in `uncut`) be. */
