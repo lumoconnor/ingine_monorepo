@@ -40,6 +40,8 @@ export interface ForestOptions {
   shadowDistance?: number;
   /** Regions further than this use each kind's `far` shape. Default 60 m. */
   detailDistance?: number;
+  /** Nothing sways: for stones. */
+  still?: boolean;
   focus: () => THREE.Vector3 | undefined;
 }
 
@@ -80,10 +82,11 @@ export class Forest extends Component {
   private regionMeshes: { mesh: THREE.InstancedMesh; kind: TreeKind; x: number; z: number; r: number }[] = [];
   private visTimer = 0;
   private bodies = new Map<string, RAPIER.RigidBody>();
-  private material = swayingMaterial();
+  private material: THREE.MeshStandardMaterial;
 
   constructor(private o: ForestOptions) {
     super();
+    this.material = o.still ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }) : swayingMaterial();
   }
 
   onAttach(): void {
@@ -111,9 +114,11 @@ export class Forest extends Component {
       byKind.forEach((list, k) => {
         if (!list.length) return;
         const mesh = new THREE.InstancedMesh(this.o.kinds[k].geometry, this.material, list.length);
+        // Small things sink in by less.
+        const sink = this.o.still ? 0 : 0.15;
         list.forEach((t, i) => {
           q.setFromAxisAngle(up, t.yaw);
-          mesh.setMatrixAt(i, m.compose(p.set(t.x, t.y - 0.15, t.z), q, s.setScalar(t.scale)));
+          mesh.setMatrixAt(i, m.compose(p.set(t.x, t.y - sink, t.z), q, s.setScalar(t.scale)));
           // A little light/dark variety between trees.
           const v = 0.82 + t.tint * 0.3;
           mesh.setColorAt(i, c.setRGB(v, v, v * (0.95 + t.tint * 0.1)));
@@ -346,6 +351,35 @@ export function bushGeometry(far = false, leaves = 0x67903f): THREE.BufferGeomet
 }
 
 /** A boulder, half sunk. About 2 m across at scale 1. */
+export function riverStoneGeometry(color = 0x85827a, small = false): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, small ? 1 : 3);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  const n = g.attributes.normal as THREE.BufferAttribute;
+  const c = new THREE.Color(color);
+  const v = new THREE.Vector3();
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const { x, y, z } = v.fromBufferAttribute(p, i);
+    // Lumpy, not faceted, with a couple of flattish faces.
+    let k = 1 + 0.13 * Math.sin(x * 2.3 + 1) * Math.cos(z * 2.7 + 2) + 0.07 * Math.sin(y * 4.1 + x * 3.3) + 0.03 * Math.sin(z * 9 + y * 7);
+    k = Math.min(k, 0.93 / Math.max(0.6, x * 0.5 + y * 0.8 + z * 0.33), 0.95 / Math.max(0.6, -x * 0.78 + y * 0.3 + z * 0.55));
+    p.setXYZ(i, x * k * 1.1, y * k * 0.66 + 0.25, z * k * 0.88);
+    // Wet and dark at the foot, paler on top.
+    const shade = 0.62 + 0.4 * THREE.MathUtils.smoothstep(y, -0.5, 0.7) + 0.09 * Math.sin(x * 11 + z * 7) * Math.sin(y * 13 + z * 5);
+    col.set([c.r * shade, c.g * shade * (1 + 0.04 * Math.max(0, y)), c.b * shade], i * 3);
+  }
+  g.computeVertexNormals();
+  // Smooth across the facets: lean each normal toward the way the surface points overall.
+  for (let i = 0; i < p.count; i++) {
+    v.set(p.getX(i) / 1.21, (p.getY(i) - 0.25) / 0.44, p.getZ(i) / 0.77).normalize();
+    n.setXYZ(i, n.getX(i) * 0.35 + v.x * 0.65, n.getY(i) * 0.35 + v.y * 0.65, n.getZ(i) * 0.35 + v.z * 0.65);
+  }
+  g.normalizeNormals();
+  g.deleteAttribute('uv');
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 export function boulderGeometry(color = 0x9a9388): THREE.BufferGeometry {
   const g = new THREE.IcosahedronGeometry(1, 1);
   const p = g.attributes.position as THREE.BufferAttribute;

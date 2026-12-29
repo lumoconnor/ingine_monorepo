@@ -64,17 +64,19 @@ const { chromium } = require('playwright');
     }
 
     // 4. Sprint across the land for 20 s, crossing chunk borders
-    const start = C.feetPosition.clone();
-    let lowest = Infinity, groundedFrames = 0;
+    // (Ground covered, not distance from the start: the way may bend round a hill too steep to climb.)
+    const last = C.feetPosition.clone();
+    let lowest = Infinity, groundedFrames = 0, travelled = 0;
     down('KeyW'); down('ShiftLeft');
     for (let i = 0; i < 1200; i++) {
       if (i % 240 === 0) C.yaw += 0.6;
       step(1);
       lowest = Math.min(lowest, above());
+      travelled += Math.hypot(C.feetPosition.x - last.x, C.feetPosition.z - last.z);
+      last.copy(C.feetPosition);
       if (C.grounded) groundedFrames++;
     }
     up('KeyW'); up('ShiftLeft'); step(30);
-    const travelled = Math.hypot(C.feetPosition.x - start.x, C.feetPosition.z - start.z);
     check('walks across chunks without sinking', lowest > -0.3 && travelled > 60 && groundedFrames > 900,
       `travelled=${travelled.toFixed(0)}m lowest=${lowest.toFixed(3)} grounded=${groundedFrames}/1200 colliders=${streamer.colliderCount}`);
 
@@ -148,6 +150,22 @@ const { chromium } = require('playwright');
     }
     check('roads are gentle and paths are walkable', worstRoad < 0.3 && worstPath < 0.75, `steepest road=${(worstRoad * 100).toFixed(0)}% path=${(worstPath * 100).toFixed(0)}%`);
     check('roads are pressed into the ground', off < 0.05, `worst=${off.toFixed(3)}`);
+    // Water never takes a bite out of a road: its surface is whole from edge to edge, away from the bridges.
+    let washed = 0, where = '';
+    for (const r of net.roads) for (let i = 1; i < r.points.length - 1; i++) {
+      if (r.points.slice(Math.max(0, i - 3), i + 4).some((p) => p.bridge)) continue;
+      const [a, p, b] = [r.points[i - 1], r.points[i], r.points[i + 1]];
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const whole = [-0.35, 0, 0.35].every((o) => {
+        const x = p.x - ((b.z - a.z) / l) * o * r.width;
+        const z = p.z + ((b.x - a.x) / l) * o * r.width;
+        const c = map.grid.toGrid(x, z);
+        const wl = map.water.levelAt(x, z);
+        return net.mask[c.iz * map.grid.n + c.ix] >= 0.3 && !(wl > map.heightAt(x, z) + 0.02);
+      });
+      if (!whole && !washed++) where = ` first at ${p.x.toFixed(0)},${p.z.toFixed(0)}`;
+    }
+    check('no road or path is washed away', washed === 0, `broken points=${washed}${where}`);
     check('there are bridges, above the water', net.bridges.length >= 1 && net.bridges.every((b) => b.y > b.water + 0.8), `bridges=${net.bridges.length}`);
     // Walk over the first bridge (some seeds have none).
     const br = net.bridges[0];
